@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="base" content="../"><title>Sign In — FitCheck</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/styles.css">
+</head>
+<body>
+<div class="auth-wrap">
+  <div class="auth-card">
+    <!-- Hero side -->
+    <div class="auth-hero">
+      <img src="../assets/auth-hero.jpg" alt="">
+      <div class="auth-hero-overlay"></div>
+      <div class="auth-hero-top">
+        <span style="font-family:var(--font-serif);font-size:1.25rem;color:var(--ivory);">FitCheck</span>
+        <span style="display:inline-block;width:5px;height:5px;border-radius:50%;background:rgba(250,248,245,.6);margin-left:4px;margin-bottom:2px;"></span>
+      </div>
+      <div class="auth-hero-bottom">
+        <h2>Where fashion meets<br><em>intelligence.</em></h2>
+        <p>Discover curated vendors, AI-styled looks, and a wardrobe that speaks for you.</p>
+      </div>
+    </div>
+    <!-- Form side -->
+    <div class="auth-form-wrap">
+      <div class="auth-form">
+        <div class="auth-logo">
+          <span>FitCheck</span>
+          <span style="display:inline-block;width:5px;height:5px;border-radius:50%;background:var(--taupe);margin-left:4px;margin-bottom:2px;"></span>
+        </div>
+        <h1>Welcome back</h1>
+        <p class="sub">Sign in to your account</p>
+        <div class="auth-fields">
+          <div class="field">
+            <label>Email</label>
+            <input class="input" type="email" placeholder="ayesha@maison.com" id="email">
+          </div>
+          <div class="field">
+            <label>Password</label>
+            <input class="input" type="password" placeholder="Your password" id="password">
+          </div>
+          <button class="btn btn-primary w-full" style="justify-content:center;height:48px;" onclick="doSignIn()">Sign in</button>
+          <div style="text-align:center;font-size:12px;color:var(--muted-foreground);">
+            Don't have an account? <a href="signup.html" style="color:var(--mocha);text-decoration:underline;">Create one</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+function doSignIn() {
+  const email = document.getElementById('email').value;
+  const pass = document.getElementById('password').value;
+  if (!email || !pass) { alert('Please enter your email and password.'); return; }
+  // Demo: any credentials work
+  location.href = '../index.html';
+}
+document.addEventListener('keydown', e => { if (e.key === 'Enter') doSignIn(); });
+</script>
+</body>
+</html>

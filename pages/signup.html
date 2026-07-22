@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="base" content="../"><title>Create Account — FitCheck</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/styles.css">
+</head>
+<body>
+<div class="auth-wrap">
+  <div class="auth-card">
+    <div class="auth-hero">
+      <img src="../assets/auth-hero.jpg" alt="">
+      <div class="auth-hero-overlay"></div>
+      <div class="auth-hero-top">
+        <span style="font-family:var(--font-serif);font-size:1.25rem;color:var(--ivory);">FitCheck</span>
+        <span style="display:inline-block;width:5px;height:5px;border-radius:50%;background:rgba(250,248,245,.6);margin-left:4px;margin-bottom:2px;"></span>
+      </div>
+      <div class="auth-hero-bottom">
+        <h2>Your style,<br><em>intelligently curated.</em></h2>
+        <p>Join thousands discovering South Asian couture through AI-powered fashion intelligence.</p>
+      </div>
+    </div>
+    <div class="auth-form-wrap">
+      <div class="auth-form">
+        <div class="auth-logo">
+          <span>FitCheck</span>
+          <span style="display:inline-block;width:5px;height:5px;border-radius:50%;background:var(--taupe);margin-left:4px;margin-bottom:2px;"></span>
+        </div>
+        <h1>Create account</h1>
+        <p class="sub">Join the FitCheck community</p>
+        <div class="auth-fields">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:.75rem;">
+            <div class="field"><label>First name</label><input class="input" placeholder="Ayesha" id="fname"></div>
+            <div class="field"><label>Last name</label><input class="input" placeholder="Khan" id="lname"></div>
+          </div>
+          <div class="field"><label>Email</label><input class="input" type="email" placeholder="ayesha@maison.com" id="email"></div>
+          <div class="field"><label>Password</label><input class="input" type="password" placeholder="Choose a strong password" id="password"></div>
+          <div class="field">
+            <label>Style focus</label>
+            <select class="input" id="style">
+              <option value="">Select…</option>
+              <option>Bridal</option><option>Formal</option>
+              <option>Modest wear</option><option>Couture</option><option>Casual</option>
+            </select>
+          </div>
+          <button class="btn btn-primary w-full" style="justify-content:center;height:48px;" onclick="doSignUp()">Create account</button>
+          <div style="text-align:center;font-size:12px;color:var(--muted-foreground);">
+            Already have an account? <a href="signin.html" style="color:var(--mocha);text-decoration:underline;">Sign in</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+function doSignUp() {
+  const fname = document.getElementById('fname').value;
+  const email = document.getElementById('email').value;
+  if (!fname || !email) { alert('Please fill in your name and email.'); return; }
+  location.href = '../index.html';
+}
+</script>
+</body>
+</html>

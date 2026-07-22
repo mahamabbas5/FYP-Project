@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="base" content="../"><title>AI Try-On — FitCheck</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/styles.css">
+  <style>
+    .step-label { font-size:10px;text-transform:uppercase;letter-spacing:.2em;color:var(--taupe); }
+    .step-title { font-family:var(--font-serif);font-size:1.2rem;color:var(--mocha);margin-top:.25rem; }
+    .upload-drop { aspect-ratio:3/4;border-radius:1.25rem;border:2px dashed var(--border);background:var(--secondary);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:2rem;cursor:pointer;transition:background .2s; }
+    .upload-drop:hover { background:var(--beige); }
+    .upload-drop svg { color:var(--taupe); }
+    .pick-grid { display:grid;grid-template-columns:1fr 1fr;gap:.75rem;margin-top:1.25rem; }
+    .pick-item { aspect-ratio:3/4;border-radius:1rem;overflow:hidden;cursor:pointer;border:2px solid transparent;transition:border-color .15s; }
+    .pick-item.selected { border-color:var(--primary); }
+    .pick-item img { width:100%;height:100%;object-fit:cover; }
+    .preview-wrap { position:relative;aspect-ratio:3/4;border-radius:1.25rem;overflow:hidden;background:var(--cream); }
+    .preview-wrap img { width:100%;height:100%;object-fit:cover; }
+    .preview-badge { position:absolute;bottom:1rem;left:1rem;right:1rem;background:rgba(255,255,255,.92);backdrop-filter:blur(4px);border-radius:1rem;padding:.75rem;display:flex;align-items:center;gap:.5rem; }
+    .preview-badge svg { width:16px;height:16px;color:var(--taupe); }
+    .preview-badge p { font-size:12px;color:var(--mocha); }
+    .recent-grid { display:grid;grid-template-columns:repeat(6,1fr);gap:.75rem; }
+    @media(max-width:700px){ .recent-grid{ grid-template-columns:repeat(3,1fr); } .try-grid{ grid-template-columns:1fr !important; } }
+  </style>
+</head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="sidebar-overlay" id="sidebarOverlay">
+    <div class="sidebar-backdrop" onclick="closeMobileSidebar()"></div>
+    <aside class="sidebar-drawer" id="sidebarDrawer"></aside>
+  </div>
+  <div class="main-area">
+    <header class="app-header" id="appHeader"></header>
+    <main class="page-content">
+      <div class="page-heading fade-up">
+        <span class="label-caps">Virtual fitting room</span>
+        <h1>AI Try-On</h1>
+      </div>
+
+      <div class="try-grid fade-up fade-up-1" style="display:grid;grid-template-columns:repeat(3,1fr);gap:1.25rem;">
+        <!-- Step 1 -->
+        <div class="luxury-card card-pad">
+          <p class="step-label">Step 01</p>
+          <p class="step-title">Upload your photo</p>
+          <div class="upload-drop" id="dropZone" onclick="document.getElementById('fileInput').click()" ondragover="event.preventDefault()" ondrop="handleDrop(event)">
+            <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor"><polyline points="16 16 12 12 8 16"/><line x1="12" y1="12" x2="12" y2="21"/><path d="M20.39 18.39A5 5 0 0018 9h-1.26A8 8 0 103 16.3"/></svg>
+            <p style="margin-top:.75rem;font-size:13px;color:var(--mocha);" id="dropText">Drop a portrait</p>
+            <p style="font-size:11px;color:var(--muted-foreground);margin-top:.25rem;">PNG, JPG · up to 10 MB</p>
+            <button class="btn btn-primary" style="margin-top:1.25rem;font-size:11px;">Choose file</button>
+          </div>
+          <input type="file" id="fileInput" accept="image/*" hidden onchange="handleFile(this)">
+        </div>
+
+        <!-- Step 2 -->
+        <div class="luxury-card card-pad">
+          <p class="step-label">Step 02</p>
+          <p class="step-title">Select a piece</p>
+          <div class="pick-grid" id="pickGrid"></div>
+        </div>
+
+        <!-- Step 3 -->
+        <div class="luxury-card card-pad" style="background:rgba(212,196,168,.2);">
+          <p class="step-label">Step 03</p>
+          <p class="step-title">Preview</p>
+          <div class="preview-wrap" style="margin-top:1.25rem;">
+            <img src="../assets/look-1.jpg" alt="Preview" id="previewImg">
+            <div class="preview-badge" id="previewBadge">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 3 L13.5 8.5 L19 10 L13.5 11.5 L12 17 L10.5 11.5 L5 10 L10.5 8.5 Z"/></svg>
+              <p id="previewText">Excellent silhouette match · 94%</p>
+            </div>
+          </div>
+          <button class="btn btn-primary w-full" style="margin-top:1.25rem;justify-content:center;" onclick="generateTryOn()">Generate try-on</button>
+        </div>
+      </div>
+
+      <!-- Recent -->
+      <section class="luxury-card card-pad fade-up fade-up-2 mt-4">
+        <div class="flex-between mb-6">
+          <div>
+            <p class="label-caps">Recent</p>
+            <h2 style="font-family:var(--font-serif);font-size:1.35rem;color:var(--mocha);margin-top:.25rem;">Your try-ons</h2>
+          </div>
+        </div>
+        <div class="recent-grid" id="recentGrid"></div>
+      </section>
+    </main>
+  </div>
+</div>
+<nav class="mobile-nav"><div class="mobile-nav-inner" id="mobileNavInner"></div></nav>
+
+<script src="../js/app.js"></script>
+<script>
+const looks = ['../assets/look-1.jpg','../assets/look-2.jpg','../assets/look-3.jpg','../assets/look-4.jpg'];
+let selectedLook = 0;
+
+function renderPicks() {
+  document.getElementById('pickGrid').innerHTML = looks.map((src,i) => `
+    <div class="pick-item ${i===selectedLook?'selected':''}" onclick="selectLook(${i})">
+      <img src="${src}" loading="lazy">
+    </div>`).join('');
+}
+
+function selectLook(i) {
+  selectedLook = i;
+  renderPicks();
+  document.getElementById('previewImg').src = looks[i];
+}
+
+function handleFile(input) {
+  const file = input.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    document.getElementById('dropText').textContent = file.name;
+    document.getElementById('previewText').textContent = 'Photo loaded · Generating…';
+  };
+  reader.readAsDataURL(file);
+}
+
+function handleDrop(e) {
+  e.preventDefault();
+  const file = e.dataTransfer.files[0];
+  if (file) { document.getElementById('fileInput').files = e.dataTransfer.files; handleFile(document.getElementById('fileInput')); }
+}
+
+function generateTryOn() {
+  const btn = event.currentTarget;
+  btn.textContent = 'Generating…';
+  btn.disabled = true;
+  setTimeout(() => {
+    btn.textContent = 'Generate try-on';
+    btn.disabled = false;
+    document.getElementById('previewText').textContent = 'Excellent match · 96%';
+    document.getElementById('previewImg').src = looks[selectedLook];
+  }, 2000);
+}
+
+function renderRecent() {
+  const imgs = [...looks, ...looks.slice(0,2)];
+  document.getElementById('recentGrid').innerHTML = imgs.map(src => `
+    <div style="aspect-ratio:3/4;border-radius:.875rem;overflow:hidden;background:var(--muted);">
+      <img src="${src}" loading="lazy" style="width:100%;height:100%;object-fit:cover;">
+    </div>`).join('');
+}
+
+document.addEventListener('DOMContentLoaded', () => { renderPicks(); renderRecent(); });
+</script>
+</body>
+</html>

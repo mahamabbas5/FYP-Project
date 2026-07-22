@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="base" content="../"><title>Analytics — FitCheck</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/styles.css">
+  <style>
+    .chart-area { height:220px;display:flex;align-items:flex-end;gap:6px;padding:1rem 0 0; }
+    .bar-col { display:flex;flex-direction:column;align-items:center;flex:1;height:100%;justify-content:flex-end; }
+    .bar-col .bar-fill { border-radius:6px 6px 0 0;width:100%;background:var(--primary);transition:opacity .15s,height .4s; }
+    .bar-col .bar-fill:hover { opacity:.75; }
+    .bar-col .x-lbl { font-size:9px;color:var(--taupe);margin-top:5px;text-transform:uppercase;letter-spacing:.1em; }
+    .donut-wrap { display:flex;align-items:center;gap:1.5rem;flex-wrap:wrap; }
+    .donut-legend { display:flex;flex-direction:column;gap:.5rem; }
+    .donut-legend-item { display:flex;align-items:center;gap:.5rem;font-size:12px;color:var(--mocha); }
+    .donut-dot { width:10px;height:10px;border-radius:50%;flex-shrink:0; }
+    canvas { max-width:160px; }
+  </style>
+</head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="sidebar-overlay" id="sidebarOverlay">
+    <div class="sidebar-backdrop" onclick="closeMobileSidebar()"></div>
+    <aside class="sidebar-drawer" id="sidebarDrawer"></aside>
+  </div>
+  <div class="main-area">
+    <header class="app-header" id="appHeader"></header>
+    <main class="page-content">
+      <div class="flex-between mb-6 fade-up">
+        <div class="page-heading" style="margin-bottom:0;">
+          <span class="label-caps">Insights</span>
+          <h1>Analytics</h1>
+        </div>
+        <div class="analytics-period">
+          <button class="period-btn active" onclick="setPeriod('week',this)">Week</button>
+          <button class="period-btn" onclick="setPeriod('month',this)">Month</button>
+          <button class="period-btn" onclick="setPeriod('year',this)">Year</button>
+        </div>
+      </div>
+
+      <!-- KPI row -->
+      <div class="grid-4 mb-6 fade-up fade-up-1" id="kpiRow"></div>
+
+      <!-- Charts row -->
+      <div class="grid-2 fade-up fade-up-2">
+        <!-- Bar chart -->
+        <div class="luxury-card card-pad">
+          <p class="label-caps" style="margin-bottom:.25rem;">AI Generations</p>
+          <h2 style="font-family:var(--font-serif);font-size:1.35rem;color:var(--mocha);">Weekly activity</h2>
+          <div class="chart-area" id="barChart"></div>
+        </div>
+
+        <!-- Donut chart -->
+        <div class="luxury-card card-pad">
+          <p class="label-caps" style="margin-bottom:.25rem;">Explore breakdown</p>
+          <h2 style="font-family:var(--font-serif);font-size:1.35rem;color:var(--mocha);">By category</h2>
+          <div class="donut-wrap" style="margin-top:1.25rem;">
+            <canvas id="donutCanvas" width="140" height="140"></canvas>
+            <div class="donut-legend" id="donutLegend"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Vendor table -->
+      <div class="luxury-card fade-up fade-up-3 mt-4" style="overflow:hidden;">
+        <div style="padding:1.5rem 1.5rem 1rem;"><h2 style="font-family:var(--font-serif);font-size:1.2rem;color:var(--mocha);">Top Vendors by Interaction</h2></div>
+        <table class="data-table">
+          <thead><tr><th>Vendor</th><th>Category</th><th>Views</th><th>Trust</th></tr></thead>
+          <tbody id="vendorTable"></tbody>
+        </table>
+      </div>
+    </main>
+  </div>
+</div>
+<nav class="mobile-nav"><div class="mobile-nav-inner" id="mobileNavInner"></div></nav>
+
+<script src="../js/app.js"></script>
+<script>
+const PERIODS = {
+  week:  [42,67,38,81,55,93,74],
+  month: [310,420,280,510,390,670,540,450,380,490,520,610],
+  year:  [1100,1340,980,1560,1210,1480,1380,1620,1150,1790,1430,1680],
+};
+const LABELS = {
+  week: ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],
+  month: ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],
+  year: ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],
+};
+const CAT_DATA = [
+  { label:'Bridal',   pct:34, color:'#4a3526' },
+  { label:'Formal',   pct:23, color:'#7d6b57' },
+  { label:'Couture',  pct:21, color:'#ddd0ba' },
+  { label:'Modest',   pct:14, color:'#ede4d3' },
+  { label:'Heritage', pct:8,  color:'#a08060' },
+];
+let period = 'week';
+
+function setPeriod(p, btn) {
+  period = p;
+  document.querySelectorAll('.period-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderBar();
+}
+
+function renderBar() {
+  const vals = PERIODS[period];
+  const lbls = LABELS[period];
+  const max = Math.max(...vals);
+  document.getElementById('barChart').innerHTML = vals.map((v, i) => `
+    <div class="bar-col">
+      <div class="bar-fill" style="height:${Math.round((v/max)*100)}%;" title="${v}"></div>
+      <span class="x-lbl">${lbls[i]}</span>
+    </div>`).join('');
+}
+
+function renderDonut() {
+  const canvas = document.getElementById('donutCanvas');
+  const ctx = canvas.getContext('2d');
+  const cx = 70, cy = 70, r = 55, ir = 30;
+  let start = -Math.PI / 2;
+  ctx.clearRect(0, 0, 140, 140);
+  CAT_DATA.forEach(c => {
+    const angle = (c.pct / 100) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, r, start, start + angle);
+    ctx.closePath();
+    ctx.fillStyle = c.color;
+    ctx.fill();
+    start += angle;
+  });
+  ctx.beginPath();
+  ctx.arc(cx, cy, ir, 0, Math.PI * 2);
+  ctx.fillStyle = '#fff';
+  ctx.fill();
+
+  const leg = document.getElementById('donutLegend');
+  leg.innerHTML = CAT_DATA.map(c => `
+    <div class="donut-legend-item">
+      <span class="donut-dot" style="background:${c.color};"></span>
+      ${c.label} <span style="color:var(--muted-foreground);margin-left:auto;padding-left:.75rem;">${c.pct}%</span>
+    </div>`).join('');
+}
+
+async function initAnalytics() {
+  const data = await getData();
+  const stats = data.dashboard_stats;
+
+  document.getElementById('kpiRow').innerHTML = stats.map(s => `
+    <div class="luxury-card stat-card">
+      <div class="stat-top"><span class="label">${s.label}</span></div>
+      <p class="value">${s.value}</p>
+      <p class="delta">${s.delta} vs last period</p>
+    </div>`).join('');
+
+  const vendors = data.vendors.slice(0, 5);
+  document.getElementById('vendorTable').innerHTML = vendors.map((v, i) => `
+    <tr>
+      <td style="font-family:var(--font-serif);color:var(--mocha);">${v.name}</td>
+      <td><span class="badge">${v.category}</span></td>
+      <td>${Math.floor(80 - i * 12) + Math.floor(Math.random()*15)}</td>
+      <td>${v.trust_score}</td>
+    </tr>`).join('');
+
+  renderBar();
+  renderDonut();
+}
+
+document.addEventListener('DOMContentLoaded', initAnalytics);
+</script>
+</body>
+</html>

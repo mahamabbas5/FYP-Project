@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="base" content="../"><title>Settings — FitCheck</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/styles.css">
+  <style>
+    .settings-section { background:var(--card);border-radius:1.5rem;box-shadow:var(--shadow-luxury);padding:1.75rem;margin-bottom:1.25rem; }
+    .settings-section h2 { font-family:var(--font-serif);font-size:1.2rem;color:var(--mocha);margin-bottom:1.25rem; }
+    .pref-row { display:flex;align-items:center;justify-content:space-between;padding:.75rem 0;border-bottom:1px solid var(--border);font-size:13px; }
+    .pref-row:last-child { border:none; }
+    .notif-toggle { display:flex;align-items:center;justify-content:space-between;padding:.875rem 0;border-bottom:1px solid var(--border); }
+    .notif-toggle:last-child { border:none; }
+    .toggle { position:relative;width:36px;height:20px;border-radius:999px;cursor:pointer;border:none;transition:background .2s; }
+    .toggle.on  { background:var(--primary); }
+    .toggle.off { background:var(--muted); }
+    .toggle-dot { position:absolute;top:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .2s; }
+    .toggle.on  .toggle-dot { left:18px; }
+    .toggle.off .toggle-dot { left:2px; }
+  </style>
+</head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="sidebar-overlay" id="sidebarOverlay">
+    <div class="sidebar-backdrop" onclick="closeMobileSidebar()"></div>
+    <aside class="sidebar-drawer" id="sidebarDrawer"></aside>
+  </div>
+  <div class="main-area">
+    <header class="app-header" id="appHeader"></header>
+    <main class="page-content" style="max-width:720px;">
+      <div class="page-heading fade-up">
+        <span class="label-caps">Account</span>
+        <h1>Settings</h1>
+      </div>
+
+      <!-- Profile section -->
+      <div class="settings-section fade-up">
+        <h2>Profile</h2>
+        <div class="field" style="margin-bottom:.875rem;">
+          <label>Display name</label>
+          <input class="input" value="Ayesha Khan">
+        </div>
+        <div class="field" style="margin-bottom:.875rem;">
+          <label>Email</label>
+          <input class="input" type="email" value="ayesha@maison.com">
+        </div>
+        <div class="field">
+          <label>Location</label>
+          <input class="input" value="Lahore, Pakistan">
+        </div>
+      </div>
+
+      <!-- Preferences -->
+      <div class="settings-section fade-up fade-up-1">
+        <h2>Preferences</h2>
+        ${[
+          ['Language','English · Urdu'],
+          ['Currency','PKR'],
+          ['Style intensity','Editorial'],
+        ].map(([l,v])=>`
+          <div class="pref-row">
+            <span style="color:var(--mocha);">${l}</span>
+            <span style="color:var(--muted-foreground);">${v}</span>
+          </div>`).join('')}
+      </div>
+
+      <!-- Notifications -->
+      <div class="settings-section fade-up fade-up-2">
+        <h2>Notifications</h2>
+        ${[
+          ['New vendor matches',true],
+          ['AI weekly digest',true],
+          ['Order updates',true],
+          ['Promotions',false],
+        ].map(([l,on],i)=>`
+          <div class="notif-toggle">
+            <span style="font-size:13px;color:var(--mocha);">${l}</span>
+            <button class="toggle ${on?'on':'off'}" onclick="this.classList.toggle('on');this.classList.toggle('off');">
+              <span class="toggle-dot"></span>
+            </button>
+          </div>`).join('')}
+      </div>
+
+      <!-- Actions -->
+      <div style="display:flex;justify-content:flex-end;gap:.75rem;margin-top:.5rem;" class="fade-up fade-up-3">
+        <button class="btn btn-secondary">Cancel</button>
+        <button class="btn btn-primary" onclick="showToast('Settings saved.')">Save changes</button>
+      </div>
+    </main>
+  </div>
+</div>
+<nav class="mobile-nav"><div class="mobile-nav-inner" id="mobileNavInner"></div></nav>
+
+<script src="../js/app.js"></script>
+<script src="../js/utils.js"></script>
+</body>
+</html>

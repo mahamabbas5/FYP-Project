@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="base" content="../"><title>AI Stylist — FitCheck</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/styles.css">
+  <style>
+    body,html { height:100%; }
+    .chat-outer { display:grid;grid-template-columns:240px 1fr;gap:1.25rem;height:calc(100vh - 72px - 4rem); }
+    @media(max-width:900px){ .chat-outer{ grid-template-columns:1fr;height:auto; } .chat-sidebar-col{ display:none; } }
+    .chat-sidebar-col { display:flex;flex-direction:column;gap:1.25rem; }
+    .chat-panel { display:flex;flex-direction:column;overflow:hidden;background:var(--card);border-radius:1.75rem;box-shadow:var(--shadow-luxury); }
+    .chat-messages { flex:1;overflow-y:auto;padding:1.5rem;display:flex;flex-direction:column;gap:1rem; }
+    .chat-empty-state { flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:2rem; }
+    .chat-input-bar { border-top:1px solid var(--border);padding:1rem 1.25rem;display:flex;align-items:flex-end;gap:.75rem; }
+    .chat-textarea { flex:1;resize:none;border:1px solid var(--border);border-radius:1.25rem;background:var(--background);padding:.75rem 1rem;font-size:13px;color:var(--foreground);min-height:48px;max-height:140px;line-height:1.5;font-family:var(--font-sans); }
+    .chat-textarea:focus { outline:none;box-shadow:0 0 0 2px var(--ring); }
+    .chat-send { width:48px;height:48px;flex-shrink:0;border-radius:50%;background:var(--primary);color:var(--primary-foreground);display:flex;align-items:center;justify-content:center;transition:background .15s;border:none;cursor:pointer; }
+    .chat-send:hover { background:var(--mocha); }
+    .chat-send:disabled { opacity:.45;cursor:not-allowed; }
+    .chat-bubble { max-width:78%;padding:.75rem 1.25rem;border-radius:1.5rem;font-size:13px;line-height:1.65;white-space:pre-wrap;word-break:break-word; }
+    .chat-bubble.user { align-self:flex-end;background:var(--primary);color:var(--primary-foreground);border-bottom-right-radius:.4rem; }
+    .chat-bubble.assistant { align-self:flex-start;background:var(--secondary);color:var(--mocha);border-bottom-left-radius:.4rem; }
+    .typing-dots span { display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--taupe);animation:blink 1.2s infinite; }
+    .typing-dots span:nth-child(2){ animation-delay:.2s; }
+    .typing-dots span:nth-child(3){ animation-delay:.4s; }
+    @keyframes blink { 0%,80%,100%{opacity:.2} 40%{opacity:1} }
+    @media(max-width:900px){ .chat-panel{ min-height:70vh; } }
+  </style>
+</head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="sidebar-overlay" id="sidebarOverlay">
+    <div class="sidebar-backdrop" onclick="closeMobileSidebar()"></div>
+    <aside class="sidebar-drawer" id="sidebarDrawer"></aside>
+  </div>
+  <div class="main-area">
+    <header class="app-header" id="appHeader"></header>
+    <main class="page-content">
+      <div class="page-heading fade-up">
+        <span class="label-caps">Powered by AI</span>
+        <h1>AI Stylist</h1>
+      </div>
+
+      <div class="chat-outer">
+        <!-- Sidebar col -->
+        <div class="chat-sidebar-col">
+          <div class="luxury-card card-pad">
+            <p class="label-caps" style="margin-bottom:.75rem;">Language</p>
+            <div style="display:flex;gap:.5rem;">
+              <button class="lang-btn active" id="langEn" onclick="setLang('en')">English</button>
+              <button class="lang-btn" id="langUr" onclick="setLang('ur')">اردو</button>
+            </div>
+          </div>
+          <div class="luxury-card card-pad" style="flex:1;overflow-y:auto;">
+            <p class="label-caps" style="margin-bottom:.75rem;">Conversation starters</p>
+            <div id="startersList" style="display:flex;flex-direction:column;gap:.5rem;"></div>
+          </div>
+          <div class="luxury-card card-pad">
+            <p class="label-caps" style="margin-bottom:.5rem;">Your Style DNA</p>
+            <p id="styleDNA" style="font-family:var(--font-serif);font-size:.95rem;color:var(--mocha);line-height:1.5;"></p>
+          </div>
+        </div>
+
+        <!-- Chat panel -->
+        <div class="chat-panel">
+          <div class="chat-messages" id="chatMessages">
+            <div class="chat-empty-state" id="chatEmpty">
+              <div style="width:48px;height:48px;border-radius:50%;background:var(--accent);display:flex;align-items:center;justify-content:center;margin-bottom:1rem;">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="var(--mocha)"><path d="M12 3 L13.5 8.5 L19 10 L13.5 11.5 L12 17 L10.5 11.5 L5 10 L10.5 8.5 Z"/><path d="M5 3 L5.8 5.2 L8 6 L5.8 6.8 L5 9 L4.2 6.8 L2 6 L4.2 5.2 Z"/></svg>
+              </div>
+              <h2 style="font-family:var(--font-serif);font-size:1.5rem;color:var(--mocha);">Your Personal Stylist</h2>
+              <p style="font-size:13px;color:var(--muted-foreground);margin-top:.5rem;max-width:300px;">Ask me anything about fashion, outfits, vendors, or your Style DNA.</p>
+            </div>
+          </div>
+          <div class="chat-input-bar">
+            <textarea class="chat-textarea" id="chatInput" rows="1" placeholder="Ask your AI stylist…" onkeydown="handleKey(event)" oninput="autoResize(this)"></textarea>
+            <button class="chat-send" id="sendBtn" onclick="sendMessage()" aria-label="Send">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+<nav class="mobile-nav"><div class="mobile-nav-inner" id="mobileNavInner"></nav>
+
+<script src="../js/app.js"></script>
+<script>
+let lang = 'en';
+let messages = [];
+let isTyping = false;
+
+function setLang(l) {
+  lang = l;
+  document.getElementById('langEn').classList.toggle('active', l === 'en');
+  document.getElementById('langUr').classList.toggle('active', l === 'ur');
+}
+
+function autoResize(el) {
+  el.style.height = 'auto';
+  el.style.height = Math.min(el.scrollHeight, 140) + 'px';
+}
+
+function handleKey(e) {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+}
+
+function appendBubble(role, text) {
+  const empty = document.getElementById('chatEmpty');
+  if (empty) empty.remove();
+  const msgs = document.getElementById('chatMessages');
+  const div = document.createElement('div');
+  div.className = `chat-bubble ${role}`;
+  div.textContent = text;
+  msgs.appendChild(div);
+  msgs.scrollTop = msgs.scrollHeight;
+  return div;
+}
+
+function showTyping() {
+  const empty = document.getElementById('chatEmpty');
+  if (empty) empty.remove();
+  const msgs = document.getElementById('chatMessages');
+  const div = document.createElement('div');
+  div.className = 'chat-bubble assistant';
+  div.id = 'typingBubble';
+  div.innerHTML = `<div class="typing-dots"><span></span><span></span><span></span></div>`;
+  msgs.appendChild(div);
+  msgs.scrollTop = msgs.scrollHeight;
+}
+
+function removeTyping() {
+  document.getElementById('typingBubble')?.remove();
+}
+
+async function sendMessage() {
+  const input = document.getElementById('chatInput');
+  const text = input.value.trim();
+  if (!text || isTyping) return;
+
+  input.value = '';
+  input.style.height = 'auto';
+  isTyping = true;
+  document.getElementById('sendBtn').disabled = true;
+
+  messages.push({ role: 'user', content: text });
+  appendBubble('user', text);
+  showTyping();
+
+  try {
+    const data = await getData();
+    const systemPrompt = `You are FitCheck AI Stylist, a luxury fashion assistant specialising in South Asian couture, bridal, modest wear, and contemporary fashion. The user's Style DNA: ${data.user.style_dna}. Respond in ${lang === 'ur' ? 'Urdu' : 'English'}. Keep answers elegant, concise, and fashion-forward. Reference specific vendors from FitCheck when relevant: ${data.vendors.map(v => v.name).join(', ')}.`;
+
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'claude-sonnet-4-20250514',
+        max_tokens: 1000,
+        system: systemPrompt,
+        messages: messages,
+      })
+    });
+    const json = await res.json();
+    const reply = json.content?.[0]?.text || 'I couldn\'t generate a response. Please try again.';
+    messages.push({ role: 'assistant', content: reply });
+    removeTyping();
+    appendBubble('assistant', reply);
+  } catch (e) {
+    removeTyping();
+    appendBubble('assistant', 'Something went wrong. Please try again.');
+  }
+
+  isTyping = false;
+  document.getElementById('sendBtn').disabled = false;
+}
+
+async function initStylist() {
+  const data = await getData();
+  document.getElementById('styleDNA').textContent = data.user.style_dna;
+
+  const list = document.getElementById('startersList');
+  list.innerHTML = data.ai_starters.map(s => `
+    <button class="starter-btn" onclick="useStarter(this.textContent)">${s}</button>`).join('');
+}
+
+function useStarter(text) {
+  const input = document.getElementById('chatInput');
+  input.value = text;
+  input.focus();
+}
+
+document.addEventListener('DOMContentLoaded', initStylist);
+</script>
+</body>
+</html>

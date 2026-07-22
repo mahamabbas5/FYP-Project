@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="base" content="../"><title>Admin Console — FitCheck</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/styles.css">
+  <style>
+    .admin-row { display:flex;align-items:center;gap:.875rem;padding:.75rem;border-radius:1rem;background:rgba(237,228,211,.4);margin-bottom:.5rem; }
+    .admin-row img { width:48px;height:48px;border-radius:.75rem;object-fit:cover;flex-shrink:0; }
+    .admin-row .info p { font-family:var(--font-serif);font-size:.95rem;color:var(--mocha); }
+    .admin-row .info small { font-size:11px;color:var(--muted-foreground); }
+  </style>
+</head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="sidebar-overlay" id="sidebarOverlay">
+    <div class="sidebar-backdrop" onclick="closeMobileSidebar()"></div>
+    <aside class="sidebar-drawer" id="sidebarDrawer"></aside>
+  </div>
+  <div class="main-area">
+    <header class="app-header" id="appHeader"></header>
+    <main class="page-content">
+      <div style="display:flex;align-items:center;gap:1rem;margin-bottom:1.5rem;" class="fade-up">
+        <div style="width:44px;height:44px;border-radius:50%;background:var(--mocha);color:var(--ivory);display:flex;align-items:center;justify-content:center;">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
+        </div>
+        <div>
+          <p class="label-caps">Control room</p>
+          <h1 style="font-family:var(--font-serif);font-size:2rem;color:var(--mocha);">Admin Console</h1>
+        </div>
+      </div>
+
+      <div class="grid-4 mb-6 fade-up fade-up-1" id="adminStats"></div>
+
+      <div class="grid-2 fade-up fade-up-2">
+        <div class="luxury-card card-pad">
+          <h2 style="font-family:var(--font-serif);font-size:1.2rem;color:var(--mocha);margin-bottom:1rem;">Vendors</h2>
+          <div id="adminVendors" style="max-height:400px;overflow-y:auto;"></div>
+        </div>
+        <div class="luxury-card card-pad">
+          <h2 style="font-family:var(--font-serif);font-size:1.2rem;color:var(--mocha);margin-bottom:1rem;">Designs</h2>
+          <div id="adminDesigns" style="max-height:400px;overflow-y:auto;"></div>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+<nav class="mobile-nav"><div class="mobile-nav-inner" id="mobileNavInner"></div></nav>
+
+<script src="../js/app.js"></script>
+<script>
+async function initAdmin() {
+  const data = await getData();
+  const vendors = data.vendors;
+  const allDesigns = vendors.flatMap(v => v.designs || []);
+
+  document.getElementById('adminStats').innerHTML = [
+    ['Vendors', vendors.length, 'users'],
+    ['Designs', allDesigns.length, 'package'],
+    ['Trending', 2, 'star'],
+    ['Notifications', data.notifications.length, 'bell'],
+  ].map(([l,v,ic])=>`
+    <div class="luxury-card stat-card">
+      <div class="stat-top">
+        <span class="label">${l}</span>
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="var(--taupe)" style="flex-shrink:0;">${ICONS[ic]?.replace(/^<svg[^>]*>/,'').replace('</svg>','')}</svg>
+      </div>
+      <p class="value">${v}</p>
+    </div>`).join('');
+
+  document.getElementById('adminVendors').innerHTML = vendors.map(v=>`
+    <div class="admin-row">
+      <img src="${v.cover_image}" alt="">
+      <div class="info">
+        <p>${v.name}</p>
+        <small>${v.city} · ★ ${v.rating} · Trust ${v.trust_score}</small>
+      </div>
+    </div>`).join('');
+
+  document.getElementById('adminDesigns').innerHTML = allDesigns.map(d=>`
+    <div class="admin-row">
+      <img src="${d.image}" alt="">
+      <div class="info">
+        <p>${d.title}</p>
+        <small>${d.category} · ${d.designer}</small>
+      </div>
+    </div>`).join('');
+}
+
+document.addEventListener('DOMContentLoaded', initAdmin);
+</script>
+</body>
+</html>

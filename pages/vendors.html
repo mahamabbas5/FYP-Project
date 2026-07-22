@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="base" content="../"><title>Vendors — FitCheck</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/styles.css">
+</head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="sidebar-overlay" id="sidebarOverlay">
+    <div class="sidebar-backdrop" onclick="closeMobileSidebar()"></div>
+    <aside class="sidebar-drawer" id="sidebarDrawer"></aside>
+  </div>
+  <div class="main-area">
+    <header class="app-header" id="appHeader"></header>
+    <main class="page-content">
+
+      <div class="page-heading fade-up">
+        <span class="label-caps">Curated ateliers</span>
+        <h1>Discover Vendors</h1>
+      </div>
+
+      <div class="filter-grid fade-up fade-up-1">
+        <!-- Filter panel -->
+        <div class="luxury-card filter-panel filter-sticky">
+          <p style="font-family:var(--font-serif);font-size:1.1rem;color:var(--mocha);margin-bottom:1rem;">Filter</p>
+
+          <div class="field"><label>Search</label>
+            <input class="input input-round" id="vendorSearch" placeholder="Vendor name…" oninput="filterVendors()">
+          </div>
+
+          <div class="filter-group">
+            <p>Category</p>
+            <label class="radio-row"><input type="radio" name="cat" value="" checked onchange="filterVendors()"> All</label>
+            <label class="radio-row"><input type="radio" name="cat" value="Bridal" onchange="filterVendors()"> Bridal</label>
+            <label class="radio-row"><input type="radio" name="cat" value="Formal" onchange="filterVendors()"> Formal</label>
+            <label class="radio-row"><input type="radio" name="cat" value="Modest" onchange="filterVendors()"> Modest</label>
+            <label class="radio-row"><input type="radio" name="cat" value="Couture" onchange="filterVendors()"> Couture</label>
+            <label class="radio-row"><input type="radio" name="cat" value="Heritage" onchange="filterVendors()"> Heritage</label>
+            <label class="radio-row"><input type="radio" name="cat" value="Casual" onchange="filterVendors()"> Casual</label>
+          </div>
+
+          <div class="filter-group">
+            <p>City</p>
+            <select class="input" id="cityFilter" onchange="filterVendors()">
+              <option value="">All cities</option>
+              <option>Lahore</option>
+              <option>Karachi</option>
+              <option>Islamabad</option>
+              <option>Multan</option>
+            </select>
+          </div>
+
+          <div class="filter-group">
+            <p>Min rating</p>
+            <select class="input" id="ratingFilter" onchange="filterVendors()">
+              <option value="">Any</option>
+              <option value="4.5">4.5+</option>
+              <option value="4.7">4.7+</option>
+              <option value="4.9">4.9+</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Vendor grid -->
+        <div id="vendorGrid" class="grid-auto"></div>
+      </div>
+
+    </main>
+  </div>
+</div>
+<nav class="mobile-nav"><div class="mobile-nav-inner" id="mobileNavInner"></div></nav>
+
+<script src="../js/app.js"></script>
+<script src="../js/utils.js"></script>
+<script>
+let allVendors = [];
+
+function vendorCard(v) {
+  return `<a href="vendor-detail.html?id=${v.slug}" class="vendor-card fade-up">
+    <div class="vendor-img-wrap"><img class="vendor-img" src="${v.cover_image}" alt="${v.name}" loading="lazy"></div>
+    <div class="vendor-info">
+      <div class="vendor-footer" style="margin-bottom:.5rem;">
+        <span class="badge">${v.category}</span>
+        <span class="vendor-rating">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="var(--mocha)" stroke="var(--mocha)"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+          ${v.rating}
+        </span>
+      </div>
+      <p class="vendor-name">${v.name}</p>
+      <p class="vendor-meta">
+        <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/></svg>
+        ${v.city}
+        &nbsp;·&nbsp; Trust ${v.trust_score}
+      </p>
+      <p class="vendor-tagline">${v.tagline}</p>
+    </div>
+  </a>`;
+}
+
+function filterVendors() {
+  const q = document.getElementById('vendorSearch')?.value.toLowerCase() || '';
+  const cat = document.querySelector('input[name="cat"]:checked')?.value || '';
+  const city = document.getElementById('cityFilter')?.value || '';
+  const minR = parseFloat(document.getElementById('ratingFilter')?.value || '0');
+
+  const filtered = allVendors.filter(v => {
+    if (q && !v.name.toLowerCase().includes(q) && !v.tagline.toLowerCase().includes(q)) return false;
+    if (cat && v.category !== cat) return false;
+    if (city && v.city !== city) return false;
+    if (minR && v.rating < minR) return false;
+    return true;
+  });
+
+  const grid = document.getElementById('vendorGrid');
+  if (!filtered.length) {
+    grid.innerHTML = `<div style="grid-column:1/-1;text-align:center;padding:4rem 1rem;color:var(--muted-foreground);font-size:13px;">No vendors match your filters.</div>`;
+  } else {
+    grid.innerHTML = filtered.map(vendorCard).join('');
+  }
+}
+
+async function initVendors() {
+  const data = await getData();
+  allVendors = data.vendors;
+
+  // Check URL query param
+  const q = new URLSearchParams(location.search).get('q');
+  if (q) {
+    const el = document.getElementById('vendorSearch');
+    if (el) el.value = q;
+  }
+  filterVendors();
+}
+
+document.addEventListener('DOMContentLoaded', initVendors);
+</script>
+</body>
+</html>

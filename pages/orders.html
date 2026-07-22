@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="base" content="../"><title>Orders — FitCheck</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/styles.css">
+  <style>
+    @media(max-width:700px){
+      .orders-table thead { display:none; }
+      .orders-table tr { display:block;border-bottom:1px solid var(--border);padding:.875rem 1.25rem; }
+      .orders-table td { display:flex;justify-content:space-between;padding:.25rem 0;border:none;font-size:12px; }
+      .orders-table td:before { content:attr(data-label);color:var(--muted-foreground);font-size:10px;text-transform:uppercase;letter-spacing:.1em; }
+      .orders-table td:last-child { text-align:left; }
+    }
+  </style>
+</head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="sidebar-overlay" id="sidebarOverlay">
+    <div class="sidebar-backdrop" onclick="closeMobileSidebar()"></div>
+    <aside class="sidebar-drawer" id="sidebarDrawer"></aside>
+  </div>
+  <div class="main-area">
+    <header class="app-header" id="appHeader"></header>
+    <main class="page-content">
+      <div class="flex-between mb-6 fade-up">
+        <div class="page-heading" style="margin-bottom:0;">
+          <span class="label-caps">Purchase history</span>
+          <h1>Orders</h1>
+        </div>
+        <select id="statusFilter" class="input" style="width:160px;height:40px;" onchange="filterOrders()">
+          <option value="">All statuses</option>
+          <option>In atelier</option>
+          <option>Shipping</option>
+          <option>Delivered</option>
+        </select>
+      </div>
+
+      <!-- Summary cards -->
+      <div id="summaryCards" class="grid-3 mb-6 fade-up fade-up-1"></div>
+
+      <!-- Orders table -->
+      <div class="luxury-card fade-up fade-up-2" style="overflow:hidden;">
+        <table class="data-table orders-table" id="ordersTable">
+          <thead>
+            <tr>
+              <th>Order ID</th><th>Item</th><th>Vendor</th>
+              <th>Date</th><th>Status</th><th>Total</th>
+            </tr>
+          </thead>
+          <tbody id="ordersBody"></tbody>
+        </table>
+      </div>
+    </main>
+  </div>
+</div>
+<nav class="mobile-nav"><div class="mobile-nav-inner" id="mobileNavInner"></div></nav>
+
+<script src="../js/app.js"></script>
+<script src="../js/utils.js"></script>
+<script>
+let allOrders = [];
+
+const STATUS_CLASS = { 'In atelier':'badge-atelier', 'Shipping':'badge-shipping', 'Delivered':'badge-delivered' };
+
+function statusBadge(s) {
+  return `<span class="badge ${STATUS_CLASS[s]||''}">${s}</span>`;
+}
+
+function filterOrders() {
+  const st = document.getElementById('statusFilter').value;
+  const rows = st ? allOrders.filter(o => o.status === st) : allOrders;
+  document.getElementById('ordersBody').innerHTML = rows.map(o => `
+    <tr>
+      <td data-label="Order"style="font-family:var(--font-serif);font-size:.9rem;color:var(--mocha);">${o.id}</td>
+      <td data-label="Item">${o.item}</td>
+      <td data-label="Vendor" style="color:var(--taupe);">${o.vendor}</td>
+      <td data-label="Date" style="color:var(--muted-foreground);">${o.date}</td>
+      <td data-label="Status">${statusBadge(o.status)}</td>
+      <td data-label="Total" style="font-family:var(--font-serif);font-size:.9rem;color:var(--mocha);">${o.price}</td>
+    </tr>`).join('');
+}
+
+async function initOrders() {
+  const data = await getData();
+  allOrders = data.orders || [];
+
+  const total = allOrders.length;
+  const inProgress = allOrders.filter(o => o.status !== 'Delivered').length;
+  const delivered = allOrders.filter(o => o.status === 'Delivered').length;
+
+  document.getElementById('summaryCards').innerHTML = `
+    <div class="luxury-card stat-card">
+      <div class="stat-top"><span class="label">Total Orders</span></div>
+      <p class="value">${total}</p><p class="delta">All time</p>
+    </div>
+    <div class="luxury-card stat-card">
+      <div class="stat-top"><span class="label">In Progress</span></div>
+      <p class="value">${inProgress}</p><p class="delta">Active</p>
+    </div>
+    <div class="luxury-card stat-card">
+      <div class="stat-top"><span class="label">Delivered</span></div>
+      <p class="value">${delivered}</p><p class="delta">Completed</p>
+    </div>`;
+
+  filterOrders();
+}
+
+document.addEventListener('DOMContentLoaded', initOrders);
+</script>
+</body>
+</html>

@@ -1,0 +1,163 @@
+{
+  "user": {
+    "name": "Ayesha Khan",
+    "first_name": "Ayesha",
+    "last_name": "Khan",
+    "email": "ayesha@maison.com",
+    "initials": "AK",
+    "location": "Lahore, Pakistan",
+    "role": "Premium Member",
+    "since": "2023",
+    "style_dna": "Quiet luxury with heritage warmth. Cream, taupe and pearl tones. Sculptural silhouettes.",
+    "style_tags": ["Ivory", "Taupe", "Pearl", "Sculptural", "Heritage", "Couture"],
+    "stats": { "saved": 42, "orders": 18, "vendors": 12 }
+  },
+  "dashboard_stats": [
+    { "label": "Recommendations", "value": "248", "delta": "+12%", "icon": "sparkles" },
+    { "label": "AI generations", "value": "1,184", "delta": "+8%", "icon": "trending-up" },
+    { "label": "Vendor interactions", "value": "67", "delta": "+24%", "icon": "eye" },
+    { "label": "Saved outfits", "value": "42", "delta": "+3", "icon": "heart" }
+  ],
+  "trending_styles": [
+    { "img": "../assets/look-1.jpg", "tag": "Bridal", "name": "Look No. 01" },
+    { "img": "../assets/look-2.jpg", "tag": "Formal", "name": "Look No. 02" },
+    { "img": "../assets/look-3.jpg", "tag": "Modest", "name": "Look No. 03" },
+    { "img": "../assets/look-4.jpg", "tag": "Couture", "name": "Look No. 04" }
+  ],
+  "vendors": [
+    {
+      "id": "maison-aurelia",
+      "slug": "maison-aurelia",
+      "name": "Maison Aurelia",
+      "city": "Lahore",
+      "location": "Lahore, Pakistan",
+      "rating": 4.9,
+      "trust_score": 98,
+      "category": "Bridal",
+      "tagline": "Ethereal bridal couture crafted for the discerning bride.",
+      "cover_image": "../assets/vendor-1.jpg",
+      "hero_image": "../assets/vendor-hero.jpg",
+      "specialization": "Bridal, Couture",
+      "description": "Maison Aurelia is an award-winning bridal atelier based in Lahore, known for its meticulous craftsmanship and sculptural silhouettes. Each piece is made to order.",
+      "designs": [
+        { "id": "d1", "title": "Ivoire Gown", "category": "Bridal", "price": 480000, "image": "../assets/look-1.jpg", "designer": "Aurelia Studio" },
+        { "id": "d2", "title": "Pearl Couture Set", "category": "Couture", "price": 610000, "image": "../assets/look-4.jpg", "designer": "Aurelia Studio" }
+      ]
+    },
+    {
+      "id": "layhasy-atelier",
+      "slug": "layhasy-atelier",
+      "name": "Layhasy Atelier",
+      "city": "Karachi",
+      "location": "Karachi, Pakistan",
+      "rating": 4.8,
+      "trust_score": 95,
+      "category": "Formal",
+      "tagline": "Modern formal wear rooted in South Asian heritage.",
+      "cover_image": "../assets/vendor-2.jpg",
+      "hero_image": "../assets/vendor-hero.jpg",
+      "specialization": "Formal, Ready-to-wear",
+      "description": "Layhasy Atelier brings contemporary vision to traditional craftsmanship. Their collections feature luxurious fabrics sourced from across Pakistan.",
+      "designs": [
+        { "id": "d3", "title": "Taupe Linen Suit", "category": "Formal", "price": 92000, "image": "../assets/look-2.jpg", "designer": "Layhasy" },
+        { "id": "d4", "title": "Heritage Sherwani", "category": "Heritage", "price": 220000, "image": "../assets/look-3.jpg", "designer": "Layhasy" }
+      ]
+    },
+    {
+      "id": "studio-noor",
+      "slug": "studio-noor",
+      "name": "Studio Noor",
+      "city": "Islamabad",
+      "location": "Islamabad, Pakistan",
+      "rating": 4.7,
+      "trust_score": 93,
+      "category": "Modest",
+      "tagline": "Modest luxury — where modesty meets magnificence.",
+      "cover_image": "../assets/vendor-3.jpg",
+      "hero_image": "../assets/vendor-hero.jpg",
+      "specialization": "Modest wear, Abayas",
+      "description": "Studio Noor curates modest fashion with an eye for elegant silhouettes and premium fabrics, championing the beauty of modest dressing.",
+      "designs": [
+        { "id": "d5", "title": "Cream Abaya", "category": "Modest", "price": 38000, "image": "../assets/look-3.jpg", "designer": "Studio Noor" }
+      ]
+    },
+    {
+      "id": "house-of-zaria",
+      "slug": "house-of-zaria",
+      "name": "House of Zaria",
+      "city": "Lahore",
+      "location": "Lahore, Pakistan",
+      "rating": 4.6,
+      "trust_score": 91,
+      "category": "Heritage",
+      "tagline": "Reviving the art of South Asian menswear.",
+      "cover_image": "../assets/vendor-1.jpg",
+      "hero_image": "../assets/vendor-hero.jpg",
+      "specialization": "Menswear, Sherwanis",
+      "description": "House of Zaria is the destination for men seeking refined traditional and contemporary menswear.",
+      "designs": [
+        { "id": "d6", "title": "Classic Sherwani", "category": "Heritage", "price": 180000, "image": "../assets/look-4.jpg", "designer": "Zaria" }
+      ]
+    },
+    {
+      "id": "ivoire-co",
+      "slug": "ivoire-co",
+      "name": "Ivoire & Co.",
+      "city": "Karachi",
+      "location": "Karachi, Pakistan",
+      "rating": 4.9,
+      "trust_score": 99,
+      "category": "Couture",
+      "tagline": "Haute couture for those who understand luxury.",
+      "cover_image": "../assets/vendor-2.jpg",
+      "hero_image": "../assets/vendor-hero.jpg",
+      "specialization": "Haute couture, Bespoke",
+      "description": "Ivoire & Co. is Pakistan's premier haute couture house, dressing the cultural elite for three decades.",
+      "designs": [
+        { "id": "d7", "title": "Pearl Couture Gown", "category": "Couture", "price": 750000, "image": "../assets/look-1.jpg", "designer": "Ivoire" }
+      ]
+    },
+    {
+      "id": "tilla-studio",
+      "slug": "tilla-studio",
+      "name": "Tilla Studio",
+      "city": "Multan",
+      "location": "Multan, Pakistan",
+      "rating": 4.5,
+      "trust_score": 88,
+      "category": "Casual",
+      "tagline": "Wearable art for the contemporary South Asian woman.",
+      "cover_image": "../assets/vendor-3.jpg",
+      "hero_image": "../assets/vendor-hero.jpg",
+      "specialization": "Casual, Contemporary",
+      "description": "Tilla Studio creates beautifully wearable pieces that blend contemporary fashion with artisanal craft.",
+      "designs": [
+        { "id": "d8", "title": "Casual Coord Set", "category": "Casual", "price": 24000, "image": "../assets/look-2.jpg", "designer": "Tilla" }
+      ]
+    }
+  ],
+  "orders": [
+    { "id": "FC-2841", "item": "Ivoire Bridal Gown", "vendor": "Maison Aurelia", "date": "May 18", "status": "In atelier", "price": "PKR 480,000" },
+    { "id": "FC-2839", "item": "Taupe Linen Suit", "vendor": "Layhasy Atelier", "date": "May 11", "status": "Shipping", "price": "PKR 92,000" },
+    { "id": "FC-2820", "item": "Cream Abaya", "vendor": "Studio Noor", "date": "Apr 28", "status": "Delivered", "price": "PKR 38,000" },
+    { "id": "FC-2814", "item": "Heritage Sherwani", "vendor": "House of Zaria", "date": "Apr 21", "status": "Delivered", "price": "PKR 220,000" },
+    { "id": "FC-2801", "item": "Pearl Couture Set", "vendor": "Ivoire & Co.", "date": "Apr 12", "status": "Delivered", "price": "PKR 610,000" }
+  ],
+  "saved_designs": [
+    { "id": "d1", "title": "Ivoire Gown", "category": "Bridal", "price": 480000, "image": "../assets/look-1.jpg", "designer": "Aurelia Studio", "liked": true },
+    { "id": "d3", "title": "Taupe Linen Suit", "category": "Formal", "price": 92000, "image": "../assets/look-2.jpg", "designer": "Layhasy", "liked": false },
+    { "id": "d5", "title": "Cream Abaya", "category": "Modest", "price": 38000, "image": "../assets/look-3.jpg", "designer": "Studio Noor", "liked": true },
+    { "id": "d7", "title": "Pearl Couture Gown", "category": "Couture", "price": 750000, "image": "../assets/look-4.jpg", "designer": "Ivoire", "liked": true }
+  ],
+  "notifications": [
+    { "id": "n1", "title": "New collection from Maison Aurelia", "body": "The Autumn Bridal edit is now live.", "created_at": "2026-05-25T08:00:00Z", "read": false },
+    { "id": "n2", "title": "Your order FC-2841 is in progress", "body": "Maison Aurelia has started work on your gown.", "created_at": "2026-05-24T14:30:00Z", "read": false },
+    { "id": "n3", "title": "AI Stylist insight", "body": "3 new looks match your Style DNA.", "created_at": "2026-05-23T10:00:00Z", "read": true }
+  ],
+  "ai_starters": [
+    "Style a bridal mehndi look in earthy tones",
+    "Suggest a modest formal outfit for a Karachi summer evening",
+    "Build a minimalist menswear capsule for a Lahore winter",
+    "Recommend fabrics for a couture cocktail dress"
+  ]
+}

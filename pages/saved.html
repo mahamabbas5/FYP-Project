@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="base" content="../"><title>Saved Designs — FitCheck</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/styles.css">
+</head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="sidebar-overlay" id="sidebarOverlay">
+    <div class="sidebar-backdrop" onclick="closeMobileSidebar()"></div>
+    <aside class="sidebar-drawer" id="sidebarDrawer"></aside>
+  </div>
+  <div class="main-area">
+    <header class="app-header" id="appHeader"></header>
+    <main class="page-content">
+      <div class="flex-between mb-6 fade-up">
+        <div class="page-heading" style="margin-bottom:0;">
+          <span class="label-caps">Your collection</span>
+          <h1>Saved Designs</h1>
+        </div>
+        <div style="display:flex;gap:.75rem;align-items:center;">
+          <select id="catFilter" class="input" style="width:160px;height:40px;" onchange="filterDesigns()">
+            <option value="">All categories</option>
+            <option>Bridal</option><option>Formal</option>
+            <option>Modest</option><option>Couture</option>
+          </select>
+        </div>
+      </div>
+      <div id="designGrid" class="grid-auto fade-up fade-up-1"></div>
+    </main>
+  </div>
+</div>
+<nav class="mobile-nav"><div class="mobile-nav-inner" id="mobileNavInner"></div></nav>
+
+<script src="../js/app.js"></script>
+<script src="../js/utils.js"></script>
+<script>
+let savedDesigns = [];
+
+function formatPrice(n) { return 'PKR ' + Number(n).toLocaleString(); }
+
+function designCard(d) {
+  const liked = d.liked !== false;
+  return `<div class="design-card fade-up" id="dc-${d.id}">
+    <div class="design-img-wrap">
+      <div class="aspect-34"><img class="design-img" src="${d.image}" alt="${d.title}" loading="lazy"></div>
+      <button class="design-heart ${liked ? 'liked' : ''}" onclick="toggleLike('${d.id}',this)" aria-label="Save">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="${liked?'var(--mocha)':'none'}" stroke="currentColor"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/></svg>
+      </button>
+    </div>
+    <div class="design-info">
+      <p class="design-cat">${d.category}</p>
+      <p class="design-title">${d.title}</p>
+      <p class="design-designer">${d.designer}</p>
+      <div class="design-footer">
+        <p class="design-price">${formatPrice(d.price)}</p>
+        <button class="design-remove" onclick="removeDesign('${d.id}')">Remove</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+function toggleLike(id, btn) {
+  btn.classList.toggle('liked');
+  const svg = btn.querySelector('svg');
+  svg.setAttribute('fill', btn.classList.contains('liked') ? 'var(--mocha)' : 'none');
+}
+
+function removeDesign(id) {
+  savedDesigns = savedDesigns.filter(d => d.id !== id);
+  document.getElementById('dc-' + id)?.remove();
+  if (!savedDesigns.length) renderEmpty();
+}
+
+function renderEmpty() {
+  document.getElementById('designGrid').innerHTML = `<div style="grid-column:1/-1;text-align:center;padding:4rem;color:var(--muted-foreground);font-size:13px;">No saved designs yet. <a href="vendors.html" style="color:var(--taupe);">Discover vendors →</a></div>`;
+}
+
+function filterDesigns() {
+  const cat = document.getElementById('catFilter').value;
+  const filtered = cat ? savedDesigns.filter(d => d.category === cat) : savedDesigns;
+  const grid = document.getElementById('designGrid');
+  grid.innerHTML = filtered.length ? filtered.map(designCard).join('') : `<div style="grid-column:1/-1;text-align:center;padding:4rem;color:var(--muted-foreground);font-size:13px;">No designs in this category.</div>`;
+}
+
+async function initSaved() {
+  const data = await getData();
+  savedDesigns = data.saved_designs || [];
+  filterDesigns();
+}
+
+document.addEventListener('DOMContentLoaded', initSaved);
+</script>
+</body>
+</html>

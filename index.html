@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="base" content="./">
+  <title>Dashboard — FitCheck</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./css/styles.css">
+  <style>
+    .hero-section { position:relative;overflow:hidden;border-radius:1.75rem;box-shadow:var(--shadow-luxury);min-height:260px; }
+    .hero-section img { position:absolute;inset:0;width:100%;height:100%;object-fit:cover; }
+    .hero-overlay { position:absolute;inset:0;background:linear-gradient(to right, rgba(247,243,238,0.97) 0%, rgba(247,243,238,0.72) 55%, transparent 100%); }
+    .hero-content { position:relative;padding:2.5rem;max-width:520px; }
+    .look-grid { display:grid;grid-template-columns:repeat(4,1fr);gap:1rem; }
+    @media(max-width:700px){ .look-grid { grid-template-columns:repeat(2,1fr); } }
+    .look-card .aspect-34 { aspect-ratio:3/4;overflow:hidden;border-radius:1rem;background:var(--muted); }
+    .look-card img { width:100%;height:100%;object-fit:cover;transition:transform .4s; }
+    .look-card:hover img { transform:scale(1.05); }
+    .look-card .tag { font-size:10px;text-transform:uppercase;letter-spacing:.2em;color:var(--taupe);margin-top:.5rem; }
+    .look-card .name { font-family:var(--font-serif);font-size:.95rem;color:var(--mocha); }
+    .vendor-row { display:flex;align-items:center;gap:1rem;border-radius:1rem;padding:.75rem;transition:background .15s;text-decoration:none; }
+    .vendor-row:hover { background:var(--secondary); }
+    .vendor-row img { width:56px;height:56px;border-radius:.875rem;object-fit:cover;flex-shrink:0; }
+    .vendor-row .info { flex:1; }
+    .vendor-row .info p { font-family:var(--font-serif);font-size:1rem;color:var(--mocha); }
+    .vendor-row .info small { font-size:11px;color:var(--muted-foreground); }
+    .ai-insight { border-radius:1rem;background:rgba(212,196,168,0.45);padding:1rem;margin-top:1rem; }
+    .ai-insight .ins-label { display:flex;align-items:center;gap:.35rem;font-size:10px;text-transform:uppercase;letter-spacing:.18em;color:var(--taupe); }
+    .ai-insight p { font-size:13px;color:var(--mocha);margin-top:.5rem;line-height:1.6; }
+  </style>
+</head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="sidebar-overlay" id="sidebarOverlay">
+    <div class="sidebar-backdrop" onclick="closeMobileSidebar()"></div>
+    <aside class="sidebar-drawer" id="sidebarDrawer"></aside>
+  </div>
+  <div class="main-area">
+    <header class="app-header" id="appHeader"></header>
+    <main class="page-content" id="pageContent">
+      <!-- rendered by JS -->
+    </main>
+  </div>
+</div>
+<nav class="mobile-nav"><div class="mobile-nav-inner" id="mobileNavInner"></div></nav>
+
+<script src="./js/app.js"></script>
+<script>
+// Override isActive for root
+const _origIsActive = isActive;
+function isActive(href) {
+  const cur = location.pathname;
+  const target = href.split('/').pop();
+  if (target === 'index.html' || target === '') {
+    return cur.endsWith('/') || cur.endsWith('index.html') || cur === '';
+  }
+  return cur.endsWith(target);
+}
+
+async function renderDashboard() {
+  const data = await getData();
+  const user = data.user;
+  const stats = data.dashboard_stats;
+  const looks = data.trending_styles;
+  const vendors = data.vendors.slice(0, 2);
+
+  const iconSVGs = {
+    sparkles: ICONS.sparkles,
+    'trending-up': ICONS['trending-up'],
+    eye: ICONS.eye,
+    heart: ICONS.heart,
+  };
+
+  document.getElementById('pageContent').innerHTML = `
+    <div class="space-y-5">
+
+      <!-- Hero -->
+      <section class="hero-section fade-up">
+        <img src="./assets/dashboard-hero.jpg" alt="">
+        <div class="hero-overlay"></div>
+        <div class="hero-content">
+          <p class="label-caps">Good morning, ${user.first_name}</p>
+          <h1 style="font-family:var(--font-serif);font-size:2.25rem;color:var(--mocha);line-height:1.2;margin-top:.75rem;">
+            Your wardrobe, intelligently <em>curated.</em>
+          </h1>
+          <p style="font-size:13px;color:var(--muted-foreground);margin-top:.75rem;max-width:380px;">
+            12 new pieces from your favourite ateliers and 3 AI-styled looks await your verdict.
+          </p>
+          <div style="margin-top:1.5rem;display:flex;gap:.75rem;flex-wrap:wrap;">
+            <a href="./pages/stylist.html" class="btn btn-primary">
+              ${ICONS.sparkles.replace('<svg', '<svg style="width:16px;height:16px"')} Open AI Stylist
+            </a>
+            <a href="./pages/vendors.html" class="btn btn-secondary">
+              Discover vendors ${ICONS['arrow-up-right'].replace('<svg', '<svg style="width:16px;height:16px"')}
+            </a>
+          </div>
+        </div>
+      </section>
+
+      <!-- Stats -->
+      <section class="grid-4 fade-up fade-up-1">
+        ${stats.map(s => `
+          <div class="luxury-card stat-card">
+            <div class="stat-top">
+              <span class="label">${s.label}</span>
+              <span class="icon">${(iconSVGs[s.icon] || '').replace('<svg', '<svg style="width:16px;height:16px"')}</span>
+            </div>
+            <p class="value">${s.value}</p>
+            <p class="delta">${s.delta} this week</p>
+          </div>`).join('')}
+      </section>
+
+      <!-- Looks + Vendors -->
+      <section style="display:grid;grid-template-columns:1fr 340px;gap:1.25rem;" class="fade-up fade-up-2">
+        <div class="luxury-card card-pad" style="overflow:hidden;">
+          <div class="flex-between mb-6">
+            <h2 style="font-family:var(--font-serif);font-size:1.25rem;color:var(--mocha);">Trending Styles</h2>
+            <a href="./pages/saved.html" style="font-size:12px;color:var(--taupe);">View all →</a>
+          </div>
+          <div class="look-grid">
+            ${looks.map(l => `
+              <div class="look-card cursor-pointer">
+                <div class="aspect-34"><img src="${l.img}" alt="${l.tag}" loading="lazy"></div>
+                <p class="tag">${l.tag}</p>
+                <p class="name">${l.name}</p>
+              </div>`).join('')}
+          </div>
+        </div>
+
+        <div class="luxury-card card-pad">
+          <h2 style="font-family:var(--font-serif);font-size:1.25rem;color:var(--mocha);margin-bottom:1.25rem;">Featured Vendors</h2>
+          ${vendors.map(v => `
+            <a href="./pages/vendor-detail.html?id=${v.slug}" class="vendor-row">
+              <img src="${v.cover_image}" alt="">
+              <div class="info">
+                <p>${v.name}</p>
+                <small>${v.city} · ★ ${v.rating}</small>
+              </div>
+              ${ICONS['arrow-up-right'].replace('<svg', '<svg style="width:16px;height:16px;color:var(--taupe)"')}
+            </a>`).join('')}
+          <div class="ai-insight">
+            <div class="ins-label">
+              ${ICONS.sparkles.replace('<svg', '<svg style="width:14px;height:14px"')} AI Insight
+            </div>
+            <p>Soft taupe is dominating your saved looks. Three vendors specialise in this palette.</p>
+          </div>
+        </div>
+      </section>
+    </div>`;
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  // Fix NAV_ITEMS for root (no ../ prefix)
+  NAV_ITEMS.forEach(item => {
+    item.href = item.href.replace('../', './');
+  });
+  MOBILE_NAV.forEach(item => {
+    item.href = item.href.replace('../', './');
+  });
+  renderDashboard();
+});
+</script>
+</body>
+</html>

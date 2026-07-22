@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="base" content="../"><title>Vendor — FitCheck</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/styles.css">
+  <style>
+    .vendor-hero { position:relative;overflow:hidden;border-radius:1.75rem;min-height:360px;box-shadow:var(--shadow-luxury); }
+    .vendor-hero img { position:absolute;inset:0;width:100%;height:100%;object-fit:cover; }
+    .vendor-hero-overlay { position:absolute;inset:0;background:linear-gradient(to top,rgba(61,46,34,.72) 0%,rgba(61,46,34,.18) 55%,transparent 100%); }
+    .vendor-hero-content { position:relative;padding:2.5rem 3rem;display:flex;flex-direction:column;justify-content:flex-end;min-height:360px; }
+    .hero-meta { display:flex;flex-wrap:wrap;align-items:center;gap:1rem;margin-top:1.25rem; }
+    .hero-pill { display:inline-flex;align-items:center;gap:.4rem;font-size:12px;color:rgba(250,248,245,.88); }
+    .trust-pill { background:rgba(250,248,245,.15);border-radius:999px;padding:.25rem .875rem;font-size:11px;color:var(--ivory);letter-spacing:.08em; }
+    .portfolio-grid { display:grid;grid-template-columns:repeat(4,1fr);gap:1rem; }
+    @media(max-width:700px){ .portfolio-grid{ grid-template-columns:repeat(2,1fr); } }
+    .portfolio-item { aspect-ratio:3/4;border-radius:1rem;overflow:hidden;background:var(--muted); }
+    .portfolio-item img { width:100%;height:100%;object-fit:cover;transition:transform .4s; }
+    .portfolio-item:hover img { transform:scale(1.05); }
+    .info-row { display:flex;align-items:center;justify-content:space-between;padding:.625rem 0;border-bottom:1px solid var(--border);font-size:13px; }
+    .info-row:last-child { border-bottom:none; }
+    @media(max-width:900px){ .detail-grid{ grid-template-columns:1fr !important; } }
+  </style>
+</head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="sidebar-overlay" id="sidebarOverlay">
+    <div class="sidebar-backdrop" onclick="closeMobileSidebar()"></div>
+    <aside class="sidebar-drawer" id="sidebarDrawer"></aside>
+  </div>
+  <div class="main-area">
+    <header class="app-header" id="appHeader"></header>
+    <main class="page-content">
+      <button onclick="history.back()" style="display:inline-flex;align-items:center;gap:.5rem;font-size:13px;color:var(--taupe);margin-bottom:1.5rem;background:none;border:none;cursor:pointer;">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+        Back to vendors
+      </button>
+      <div id="vendorDetail"></div>
+    </main>
+  </div>
+</div>
+<nav class="mobile-nav"><div class="mobile-nav-inner" id="mobileNavInner"></div></nav>
+
+<script src="../js/app.js"></script>
+<script src="../js/utils.js"></script>
+<script>
+async function renderVendorDetail() {
+  const id = new URLSearchParams(location.search).get('id');
+  const data = await getData();
+  const v = data.vendors.find(x => x.slug === id || x.id === id);
+  const el = document.getElementById('vendorDetail');
+
+  if (!v) {
+    el.innerHTML = `<div class="luxury-card card-pad text-center"><p style="font-family:var(--font-serif);font-size:1.5rem;color:var(--mocha);">Vendor not found</p><a href="vendors.html" style="font-size:13px;color:var(--taupe);margin-top:.75rem;display:block;">← Browse all vendors</a></div>`;
+    return;
+  }
+
+  document.title = v.name + ' — FitCheck';
+
+  el.innerHTML = `
+    <div class="space-y-5">
+      <!-- Hero -->
+      <section class="vendor-hero fade-up">
+        <img src="${v.cover_image}" alt="${v.name}">
+        <div class="vendor-hero-overlay"></div>
+        <div class="vendor-hero-content">
+          <span style="font-size:11px;text-transform:uppercase;letter-spacing:.28em;color:rgba(250,248,245,.75);">${v.category}</span>
+          <h1 style="font-family:var(--font-serif);font-size:3rem;color:var(--ivory);margin-top:.5rem;line-height:1.1;">${v.name}</h1>
+          ${v.tagline ? `<p style="font-size:13px;color:rgba(250,248,245,.82);margin-top:.75rem;max-width:520px;">${v.tagline}</p>` : ''}
+          <div class="hero-meta">
+            <span class="hero-pill"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/></svg> ${v.city}</span>
+            <span class="hero-pill"><svg viewBox="0 0 24 24" width="14" height="14" fill="rgba(250,248,245,.9)" stroke="rgba(250,248,245,.9)"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg> ${v.rating}</span>
+            <span class="trust-pill">Trust ${v.trust_score}</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Details grid -->
+      <div class="detail-grid fade-up fade-up-1" style="display:grid;grid-template-columns:1fr 300px;gap:1.25rem;">
+        <div class="luxury-card card-pad">
+          <h2 style="font-family:var(--font-serif);font-size:1.2rem;color:var(--mocha);margin-bottom:1rem;">About the atelier</h2>
+          <p style="font-size:13px;color:var(--muted-foreground);line-height:1.75;">${v.description || 'An exquisite atelier producing couture fit for tastemakers.'}</p>
+          ${v.specialization ? `<p style="margin-top:1rem;font-size:13px;"><span style="font-size:10px;text-transform:uppercase;letter-spacing:.2em;color:var(--taupe);">Specialization · </span><span style="color:var(--mocha);">${v.specialization}</span></p>` : ''}
+        </div>
+        <div class="luxury-card card-pad">
+          <p style="font-size:10px;text-transform:uppercase;letter-spacing:.2em;color:var(--taupe);margin-bottom:.75rem;">At a glance</p>
+          <div class="info-row"><span style="color:var(--muted-foreground);">Location</span><span style="color:var(--mocha);font-weight:500;">${v.location}</span></div>
+          <div class="info-row"><span style="color:var(--muted-foreground);">Category</span><span style="color:var(--mocha);font-weight:500;">${v.category}</span></div>
+          <div class="info-row"><span style="color:var(--muted-foreground);">Rating</span><span style="color:var(--mocha);font-weight:500;">★ ${v.rating}</span></div>
+          <div class="info-row"><span style="color:var(--muted-foreground);">Trust score</span><span style="color:var(--mocha);font-weight:500;">${v.trust_score}/100</span></div>
+          <a href="stylist.html" style="margin-top:1.25rem;display:flex;align-items:center;justify-content:center;gap:.5rem;width:100%;border-radius:999px;background:var(--primary);color:var(--primary-foreground);padding:.75rem;font-size:13px;text-decoration:none;transition:background .15s;" onmouseover="this.style.background='var(--mocha)'" onmouseout="this.style.background='var(--primary)'">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"><path d="M12 3 L13.5 8.5 L19 10 L13.5 11.5 L12 17 L10.5 11.5 L5 10 L10.5 8.5 Z"/></svg>
+            Ask AI Stylist
+          </a>
+        </div>
+      </div>
+
+      <!-- Portfolio / Designs -->
+      ${v.designs && v.designs.length ? `
+      <div class="luxury-card card-pad fade-up fade-up-2">
+        <h2 style="font-family:var(--font-serif);font-size:1.2rem;color:var(--mocha);margin-bottom:1.25rem;">Portfolio</h2>
+        <div class="portfolio-grid">
+          ${v.designs.map(d => `
+            <div class="portfolio-item">
+              <img src="${d.image}" alt="${d.title}" loading="lazy">
+            </div>`).join('')}
+        </div>
+      </div>` : ''}
+    </div>`;
+}
+
+document.addEventListener('DOMContentLoaded', renderVendorDetail);
+</script>
+</body>
+</html>

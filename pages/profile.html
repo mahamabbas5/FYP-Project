@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="base" content="../"><title>Profile — FitCheck</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/styles.css">
+  <style>
+    .profile-grid { display:grid;grid-template-columns:320px 1fr;gap:1.25rem;align-items:start; }
+    @media(max-width:900px){ .profile-grid{ grid-template-columns:1fr; } }
+    .stat-pill { background:var(--secondary);border-radius:1rem;padding:1rem;text-align:center;flex:1; }
+    .stat-pill .val { font-family:var(--font-serif);font-size:1.75rem;color:var(--mocha); }
+    .stat-pill .lbl { font-size:10px;text-transform:uppercase;letter-spacing:.15em;color:var(--taupe);margin-top:2px; }
+    .tag-chip { background:var(--secondary);color:var(--mocha);border-radius:999px;padding:.3rem .875rem;font-size:12px; }
+    .toggle-row { display:flex;align-items:center;justify-content:space-between;padding:.625rem 0;border-bottom:1px solid var(--border); }
+    .toggle-row:last-child { border:none; }
+    .toggle { position:relative;width:36px;height:20px;border-radius:999px;cursor:pointer;border:none;transition:background .2s; }
+    .toggle.on  { background:var(--primary); }
+    .toggle.off { background:var(--muted); }
+    .toggle-dot { position:absolute;top:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .2s; }
+    .toggle.on  .toggle-dot { left:18px; }
+    .toggle.off .toggle-dot { left:2px; }
+  </style>
+</head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="sidebar-overlay" id="sidebarOverlay">
+    <div class="sidebar-backdrop" onclick="closeMobileSidebar()"></div>
+    <aside class="sidebar-drawer" id="sidebarDrawer"></aside>
+  </div>
+  <div class="main-area">
+    <header class="app-header" id="appHeader"></header>
+    <main class="page-content">
+      <div class="page-heading fade-up">
+        <span class="label-caps">Account</span>
+        <h1>Profile</h1>
+      </div>
+
+      <div class="profile-grid">
+        <!-- Left col -->
+        <div style="display:flex;flex-direction:column;gap:1.25rem;">
+          <!-- Identity -->
+          <div class="luxury-card card-pad fade-up" id="identityCard"></div>
+          <!-- Style DNA -->
+          <div class="luxury-card card-pad fade-up fade-up-1" id="dnaCard"></div>
+          <!-- Privacy toggles -->
+          <div class="luxury-card card-pad fade-up fade-up-2" id="privacyCard"></div>
+        </div>
+
+        <!-- Right col -->
+        <div style="display:flex;flex-direction:column;gap:1.25rem;">
+          <!-- Stats -->
+          <div class="luxury-card card-pad fade-up fade-up-1" id="statsCard"></div>
+          <!-- Recent saves -->
+          <div class="luxury-card card-pad fade-up fade-up-2" id="recentSaves"></div>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+<nav class="mobile-nav"><div class="mobile-nav-inner" id="mobileNavInner"></div></nav>
+
+<script src="../js/app.js"></script>
+<script>
+function mkToggle(on, id) {
+  return `<button class="toggle ${on?'on':'off'}" onclick="flipToggle('${id}',this)" id="${id}">
+    <span class="toggle-dot"></span></button>`;
+}
+function flipToggle(id, btn) {
+  const isOn = btn.classList.toggle('on');
+  btn.classList.toggle('off', !isOn);
+}
+
+async function initProfile() {
+  const data = await getData();
+  const u = data.user;
+
+  document.getElementById('identityCard').innerHTML = `
+    <div style="display:flex;align-items:center;gap:1.25rem;margin-bottom:1.5rem;">
+      <div class="profile-avatar-lg">${u.initials}</div>
+      <div>
+        <h2 style="font-family:var(--font-serif);font-size:1.5rem;color:var(--mocha);">${u.name}</h2>
+        <p style="font-size:12px;color:var(--taupe);margin-top:2px;">${u.role}</p>
+        <p style="font-size:11px;color:var(--muted-foreground);">${u.location}</p>
+      </div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:.625rem;">
+      ${[['Email', u.email],['Member since', u.since],['Location', u.location]].map(([l,v])=>`
+        <div style="display:flex;justify-content:space-between;padding:.5rem 0;border-bottom:1px solid var(--border);font-size:13px;">
+          <span style="color:var(--muted-foreground);">${l}</span>
+          <span style="color:var(--mocha);font-weight:500;">${v}</span>
+        </div>`).join('')}
+    </div>
+    <button class="btn btn-secondary w-full" style="margin-top:1.25rem;justify-content:center;">Edit profile</button>`;
+
+  document.getElementById('dnaCard').innerHTML = `
+    <p class="label-caps" style="margin-bottom:.75rem;">Style DNA</p>
+    <div style="background:rgba(212,196,168,.45);border-radius:1rem;padding:1.25rem;margin-bottom:1rem;">
+      <p style="font-family:var(--font-serif);font-size:1.05rem;color:var(--mocha);line-height:1.55;">"${u.style_dna}"</p>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:.5rem;">
+      ${(u.style_tags||[]).map(t=>`<span class="tag-chip">${t}</span>`).join('')}
+    </div>`;
+
+  document.getElementById('privacyCard').innerHTML = `
+    <p class="label-caps" style="margin-bottom:.875rem;">Privacy</p>
+    ${[
+      ['Share style profile',true,'priv1'],
+      ['Appear in recommendations',true,'priv2'],
+      ['Allow AI personalization',true,'priv3'],
+      ['Marketing emails',false,'priv4'],
+    ].map(([l,on,id])=>`
+      <div class="toggle-row">
+        <span style="font-size:13px;color:var(--mocha);">${l}</span>
+        ${mkToggle(on,id)}
+      </div>`).join('')}`;
+
+  document.getElementById('statsCard').innerHTML = `
+    <p class="label-caps" style="margin-bottom:1rem;">Activity</p>
+    <div style="display:flex;gap:.875rem;flex-wrap:wrap;">
+      ${[['Saved',u.stats.saved],['Orders',u.stats.orders],['Vendors',u.stats.vendors]].map(([l,v])=>`
+        <div class="stat-pill"><p class="val">${v}</p><p class="lbl">${l}</p></div>`).join('')}
+    </div>`;
+
+  const saves = data.saved_designs || [];
+  document.getElementById('recentSaves').innerHTML = `
+    <div class="flex-between" style="margin-bottom:1rem;">
+      <p class="label-caps">Recently saved</p>
+      <a href="saved.html" style="font-size:12px;color:var(--taupe);">View all →</a>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:.75rem;">
+      ${saves.map(d=>`
+        <div style="aspect-ratio:3/4;border-radius:1rem;overflow:hidden;background:var(--muted);">
+          <img src="${d.image}" loading="lazy" style="width:100%;height:100%;object-fit:cover;">
+        </div>`).join('')}
+    </div>`;
+}
+
+document.addEventListener('DOMContentLoaded', initProfile);
+</script>
+</body>
+</html>
