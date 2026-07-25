@@ -69,7 +69,12 @@ export default function LoginScreen({ navigation }) {
         onChangeText={setPassword}
         secureTextEntry
       />
-
+<TouchableOpacity onPress={() => navigation.navigate('ForgotPassword')}>
+  <Text style={styles.link}>Forgot password?</Text>
+</TouchableOpacity>
+<TouchableOpacity onPress={() => navigation.navigate('PhoneLogin')}>
+  <Text style={styles.link}>Sign in with phone instead</Text>
+</TouchableOpacity>
       <TouchableOpacity
         style={styles.button}
         onPress={handleLogin}

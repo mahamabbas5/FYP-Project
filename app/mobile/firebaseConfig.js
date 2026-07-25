@@ -1,7 +1,7 @@
 import { initializeApp } from "firebase/app";
 import { getAuth } from "firebase/auth";
 
-const firebaseConfig = {
+export const firebaseConfig = {
   apiKey: "AIzaSyDgeIQ7NVMLcA1BGYdxKCyUYre24XhN5_w",
   authDomain: "fitcheck-64753.firebaseapp.com",
   projectId: "fitcheck-64753",

@@ -3,10 +3,12 @@ import { View, Text, StyleSheet } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import ProfileSetupScreen from './screens/ProfileSetupScreen';
-
 import LoginScreen from './screens/LoginScreen';
 import SignupScreen from './screens/SignupScreen';
-<Stack.Screen name="ProfileSetup" component={ProfileSetupScreen} />
+import ForgotPasswordScreen from './screens/ForgotPasswordScreen';
+import PhoneLoginScreen from './screens/PhoneLoginScreen';
+
+
 const Stack = createNativeStackNavigator();
 
 // Temporary placeholder — Module 1's real "success" state.
@@ -31,6 +33,9 @@ export default function App() {
         <Stack.Screen name="Login" component={LoginScreen} />
         <Stack.Screen name="Signup" component={SignupScreen} />
         <Stack.Screen name="Home" component={HomeScreen} />
+        <Stack.Screen name="ProfileSetup" component={ProfileSetupScreen} />
+        <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
+        <Stack.Screen name="PhoneLogin" component={PhoneLoginScreen} />
       </Stack.Navigator>
     </NavigationContainer>
   );
