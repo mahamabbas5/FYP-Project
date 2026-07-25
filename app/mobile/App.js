@@ -2,10 +2,11 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import ProfileSetupScreen from './screens/ProfileSetupScreen';
 
 import LoginScreen from './screens/LoginScreen';
 import SignupScreen from './screens/SignupScreen';
-
+<Stack.Screen name="ProfileSetup" component={ProfileSetupScreen} />
 const Stack = createNativeStackNavigator();
 
 // Temporary placeholder — Module 1's real "success" state.

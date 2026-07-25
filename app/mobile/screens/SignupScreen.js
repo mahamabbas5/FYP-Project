@@ -63,7 +63,7 @@ export default function SignupScreen({ navigation }) {
       }
 
       setLoading(false);
-      navigation.replace("Home");
+      navigation.replace('ProfileSetup');
     } catch (error) {
       setLoading(false);
       let message = error.message;
