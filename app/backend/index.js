@@ -63,6 +63,20 @@ app.post('/api/users/profile', verifyToken, async (req, res) => {
 });
 
 // Get logged-in user's profile
+// Logout from all devices — revokes every refresh token for this user.
+// The current session's ID token stays valid until it naturally expires
+// (usually up to 1 hour), which is why the client also calls signOut()
+// locally right after this, rather than relying on revocation alone.
+app.post('/api/auth/logout-all', verifyToken, async (req, res) => {
+  try {
+    await getAuth().revokeRefreshTokens(req.user.uid);
+    res.json({ success: true });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to revoke sessions' });
+  }
+});
+
 app.get('/api/users/me', verifyToken, async (req, res) => {
   try {
     const result = await pool.query(
