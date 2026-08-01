@@ -5,11 +5,11 @@ import {
   TextInput,
   TouchableOpacity,
   StyleSheet,
-  Alert,
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { signInWithEmailAndPassword, GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
 import { auth } from '../firebaseConfig';
 
@@ -20,14 +20,45 @@ const API_URL = 'http://localhost:5000';
 export default function LoginScreen({ navigation }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
 
-  const handleLogin = async () => {
-    if (!email || !password) {
-      Alert.alert('Missing info', 'Please enter both email and password.');
-      return;
+  // One error slot per field, shown directly under that field, same
+  // pattern as SignupScreen — plus a general slot for things not tied
+  // to a specific field (e.g. Google sign-in failures).
+  const [errors, setErrors] = useState({
+    email: '',
+    password: '',
+    general: '',
+  });
+
+  const clearFieldError = (field) => {
+    if (errors[field]) {
+      setErrors((prev) => ({ ...prev, [field]: '' }));
     }
+  };
+
+  const validate = () => {
+    const newErrors = { email: '', password: '', general: '' };
+    let isValid = true;
+
+    if (!email.trim()) {
+      newErrors.email = 'Please enter your email.';
+      isValid = false;
+    }
+
+    if (!password) {
+      newErrors.password = 'Please enter your password.';
+      isValid = false;
+    }
+
+    setErrors(newErrors);
+    return isValid;
+  };
+
+  const handleLogin = async () => {
+    if (!validate()) return;
 
     setLoading(true);
     try {
@@ -36,15 +67,25 @@ export default function LoginScreen({ navigation }) {
       navigation.replace('Home');
     } catch (error) {
       setLoading(false);
-      let message = 'Something went wrong. Please try again.';
+
       if (
         error.code === 'auth/wrong-password' ||
-        error.code === 'auth/user-not-found' ||
-        error.code === 'auth/invalid-credential'
+        error.code === 'auth/invalid-credential' ||
+        error.code === 'auth/invalid-login-credentials'
       ) {
-        message = 'Incorrect email or password.';
+        // Deliberately attach this to the password field, not a specific
+        // "which one is wrong" message — confirming whether the email is
+        // registered is a minor account-enumeration risk.
+        setErrors((prev) => ({ ...prev, password: 'Incorrect email or password.' }));
+      } else if (error.code === 'auth/user-not-found') {
+        setErrors((prev) => ({ ...prev, email: 'No account found with this email.' }));
+      } else if (error.code === 'auth/invalid-email') {
+        setErrors((prev) => ({ ...prev, email: 'Please enter a valid email address.' }));
+      } else if (error.code === 'auth/too-many-requests') {
+        setErrors((prev) => ({ ...prev, general: 'Too many attempts. Please wait a moment and try again.' }));
+      } else {
+        setErrors((prev) => ({ ...prev, general: 'Something went wrong. Please try again.' }));
       }
-      Alert.alert('Sign in failed', message);
     }
   };
 
@@ -52,11 +93,10 @@ export default function LoginScreen({ navigation }) {
   // Google sign-in needs expo-auth-session + a Google Cloud OAuth client
   // (separate setup) — not built yet. This gets web testing/demo working now.
   const handleGoogleSignIn = async () => {
+    setErrors({ email: '', password: '', general: '' });
+
     if (Platform.OS !== 'web') {
-      Alert.alert(
-        'Web only for now',
-        'Google sign-in currently only works when testing in a browser (press "w" in the terminal). Native support needs separate OAuth client setup.'
-      );
+      setErrors((prev) => ({ ...prev, general: 'Google sign-in currently only works in a browser (press "w" in the terminal).' }));
       return;
     }
 
@@ -66,8 +106,6 @@ export default function LoginScreen({ navigation }) {
       const result = await signInWithPopup(auth, provider);
       const idToken = await result.user.getIdToken();
 
-      // Create/update the profile row so a first-time Google user
-      // gets a row in our own users table too, same as email signup.
       const response = await fetch(`${API_URL}/api/users/profile`, {
         method: 'POST',
         headers: {
@@ -86,10 +124,9 @@ export default function LoginScreen({ navigation }) {
     } catch (error) {
       setGoogleLoading(false);
       if (error.code === 'auth/popup-closed-by-user') {
-        // User just closed the Google popup — not a real error, stay silent
         return;
       }
-      Alert.alert('Google sign-in failed', error.message);
+      setErrors((prev) => ({ ...prev, general: error.message || 'Google sign-in failed. Please try again.' }));
     }
   };
 
@@ -102,24 +139,56 @@ export default function LoginScreen({ navigation }) {
       <Text style={styles.title}>Welcome back</Text>
       <Text style={styles.subtitle}>From Design to Drip. Checked.</Text>
 
+      {!!errors.general && (
+        <View style={styles.errorBox}>
+          <Text style={styles.errorBoxText}>{errors.general}</Text>
+        </View>
+      )}
+
+      <Text style={styles.label}>
+        Email Address <Text style={styles.required}>*</Text>
+      </Text>
       <TextInput
-        style={styles.input}
+        style={[styles.input, errors.email && styles.inputError]}
         placeholder="Email address"
         placeholderTextColor="#999"
         value={email}
-        onChangeText={setEmail}
+        onChangeText={(text) => {
+          setEmail(text);
+          clearFieldError('email');
+        }}
         autoCapitalize="none"
         keyboardType="email-address"
       />
+      {!!errors.email && <Text style={styles.fieldError}>{errors.email}</Text>}
 
-      <TextInput
-        style={styles.input}
-        placeholder="Password"
-        placeholderTextColor="#999"
-        value={password}
-        onChangeText={setPassword}
-        secureTextEntry
-      />
+      <Text style={styles.label}>
+        Password <Text style={styles.required}>*</Text>
+      </Text>
+      <View style={[styles.passwordRow, errors.password && styles.inputError]}>
+        <TextInput
+          style={styles.passwordInput}
+          placeholder="Password"
+          placeholderTextColor="#999"
+          value={password}
+          onChangeText={(text) => {
+            setPassword(text);
+            clearFieldError('password');
+          }}
+          secureTextEntry={!showPassword}
+        />
+        <TouchableOpacity
+          style={styles.eyeIcon}
+          onPress={() => setShowPassword((prev) => !prev)}
+        >
+          <Ionicons
+            name={showPassword ? 'eye-outline' : 'eye-off-outline'}
+            size={20}
+            color="#8A6D3B"
+          />
+        </TouchableOpacity>
+      </View>
+      {!!errors.password && <Text style={styles.fieldError}>{errors.password}</Text>}
 
       <TouchableOpacity onPress={() => navigation.navigate('ForgotPassword')}>
         <Text style={styles.forgotLink}>Forgot password?</Text>
@@ -188,7 +257,28 @@ const styles = StyleSheet.create({
     fontSize: 13,
     textAlign: 'center',
     color: '#7A6F6A',
-    marginBottom: 28,
+    marginBottom: 20,
+  },
+  errorBox: {
+    backgroundColor: '#FBE4E4',
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    marginBottom: 16,
+  },
+  errorBoxText: {
+    color: '#A23B3B',
+    fontSize: 13,
+    textAlign: 'center',
+  },
+  label: {
+    fontSize: 13,
+    color: '#3A2E2A',
+    marginBottom: 6,
+    marginTop: 4,
+  },
+  required: {
+    color: '#D97575',
   },
   input: {
     backgroundColor: '#F3E7DE',
@@ -197,12 +287,39 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     fontSize: 15,
     color: '#3A2E2A',
-    marginBottom: 14,
+  },
+  inputError: {
+    borderWidth: 1,
+    borderColor: '#D97575',
+  },
+  fieldError: {
+    color: '#A23B3B',
+    fontSize: 12,
+    marginTop: 4,
+    marginLeft: 4,
+    marginBottom: 8,
+  },
+  passwordRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F3E7DE',
+    borderRadius: 24,
+    paddingHorizontal: 16,
+  },
+  passwordInput: {
+    flex: 1,
+    paddingVertical: 12,
+    fontSize: 15,
+    color: '#3A2E2A',
+  },
+  eyeIcon: {
+    padding: 6,
   },
   forgotLink: {
     textAlign: 'right',
     color: '#8A6D3B',
     fontSize: 12,
+    marginTop: 8,
     marginBottom: 16,
   },
   button: {

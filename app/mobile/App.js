@@ -4,6 +4,7 @@ import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { auth } from './firebaseConfig';
+import { authFlags } from './authFlags';
 
 import LoginScreen from './screens/LoginScreen';
 import SignupScreen from './screens/SignupScreen';
@@ -93,6 +94,12 @@ export default function App() {
     // This listener fires once on app launch with whatever session already
     // exists (or null), and again any time sign-in/sign-out happens.
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+      if (authFlags.suppressRedirect && currentUser) {
+        // Ignore the transient signed-in state Firebase creates right
+        // after account creation — SignupScreen is mid-flow and will
+        // sign back out deliberately in a moment.
+        return;
+      }
       setUser(currentUser);
       setCheckingAuth(false);
     });
