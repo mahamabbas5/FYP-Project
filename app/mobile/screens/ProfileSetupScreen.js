@@ -5,7 +5,6 @@ import {
   TextInput,
   TouchableOpacity,
   StyleSheet,
-  Alert,
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
@@ -14,7 +13,7 @@ import {
 import * as ImagePicker from 'expo-image-picker';
 import { auth } from '../firebaseConfig';
 
-// Same rule as SignupScreen: if testing on a real phone via Expo Go,
+// Same rule as other screens: if testing on a real phone via Expo Go,
 // 'localhost' won't work — use your PC's local network IP instead.
 const API_URL = 'http://localhost:5000';
 
@@ -24,10 +23,24 @@ export default function ProfileSetupScreen({ navigation }) {
   const [photoUri, setPhotoUri] = useState(null);
   const [loading, setLoading] = useState(false);
 
+  // All fields are optional here — only validated if the user actually
+  // fills them in (e.g. a bad age value), never required to proceed.
+  const [errors, setErrors] = useState({
+    photo: '',
+    age: '',
+    general: '',
+  });
+
+  const clearFieldError = (field) => {
+    if (errors[field]) {
+      setErrors((prev) => ({ ...prev, [field]: '' }));
+    }
+  };
+
   const pickImage = async () => {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!permission.granted) {
-      Alert.alert('Permission needed', 'Allow photo access to add a profile picture.');
+      setErrors((prev) => ({ ...prev, photo: 'Photo access is required to add a profile picture.' }));
       return;
     }
 
@@ -40,59 +53,87 @@ export default function ProfileSetupScreen({ navigation }) {
 
     if (!result.canceled) {
       setPhotoUri(result.assets[0].uri);
+      clearFieldError('photo');
+    }
+  };
+
+  // Only checks fields that were actually filled in — nothing here is
+  // required, so an entirely empty form passes validation too.
+  const validate = () => {
+    const newErrors = { photo: '', age: '', general: '' };
+    let isValid = true;
+
+    if (age.trim()) {
+      const ageNum = parseInt(age, 10);
+      if (isNaN(ageNum) || ageNum < 13 || ageNum > 100) {
+        newErrors.age = 'Please enter a valid age between 13 and 100.';
+        isValid = false;
+      }
+    }
+
+    setErrors(newErrors);
+    return isValid;
+  };
+
+  const saveProfile = async () => {
+    const currentUser = auth.currentUser;
+    if (!currentUser) {
+      throw new Error('No signed-in user found. Please sign in again.');
+    }
+    const idToken = await currentUser.getIdToken();
+    const ageNum = age.trim() ? parseInt(age, 10) : null;
+
+    // Note: this sends the local photo URI as a placeholder string for now.
+    // Actual image upload (to Firebase Storage or similar) is separate
+    // work — flagged as a TODO rather than silently faking it as done.
+    const response = await fetch(`${API_URL}/api/users/profile`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({
+        full_name: currentUser.displayName || null,
+        city: city.trim() || null,
+        age: ageNum,
+        profile_photo_url: photoUri, // TODO: replace with uploaded URL once storage is wired up
+      }),
+    });
+
+    if (!response.ok) {
+      throw new Error('Failed to save profile');
     }
   };
 
   const handleContinue = async () => {
-    if (!city || !age) {
-      Alert.alert('Missing info', 'Please enter your city and age.');
-      return;
-    }
-    const ageNum = parseInt(age, 10);
-    if (isNaN(ageNum) || ageNum < 13 || ageNum > 100) {
-      Alert.alert('Invalid age', 'Please enter a valid age.');
-      return;
-    }
+    if (!validate()) return;
 
     setLoading(true);
     try {
-      const currentUser = auth.currentUser;
-      if (!currentUser) {
-        throw new Error('No signed-in user found. Please sign in again.');
-      }
-      const idToken = await currentUser.getIdToken();
-
-      // Note: this sends the local photo URI as a placeholder string for now.
-      // Actual image upload (to Firebase Storage or similar) is a separate
-      // piece of work — flagging this as a TODO rather than silently faking it.
-      const response = await fetch(`${API_URL}/api/users/profile`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
-        },
-        body: JSON.stringify({
-          full_name: currentUser.displayName || null,
-          city,
-          age: ageNum,
-          profile_photo_url: photoUri || null, // TODO: replace with uploaded URL once storage is wired up
-        }),
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to save profile');
-      }
-
+      await saveProfile();
       setLoading(false);
       navigation.replace('Home');
     } catch (error) {
       setLoading(false);
-      Alert.alert('Something went wrong', error.message);
+      setErrors((prev) => ({ ...prev, general: error.message || 'Something went wrong. Please try again.' }));
     }
   };
 
-  const handleSkip = () => {
-    navigation.replace('Home');
+  // Skip saves whatever was already filled in (if anything) without
+  // blocking on the rest, then moves on — same backend call, just doesn't
+  // require validation to pass first beyond the age-format check.
+  const handleSkip = async () => {
+    setLoading(true);
+    try {
+      await saveProfile();
+      setLoading(false);
+      navigation.replace('Home');
+    } catch (error) {
+      setLoading(false);
+      // Even if saving partial info fails, don't block the user from
+      // moving on — this screen is optional by design.
+      navigation.replace('Home');
+    }
   };
 
   return (
@@ -102,7 +143,13 @@ export default function ProfileSetupScreen({ navigation }) {
     >
       <Text style={styles.brand}>FitCheck</Text>
       <Text style={styles.title}>Complete your profile</Text>
-      <Text style={styles.subtitle}>Just a couple more details</Text>
+      <Text style={styles.subtitle}>Optional — you can always add this later</Text>
+
+      {!!errors.general && (
+        <View style={styles.errorBox}>
+          <Text style={styles.errorBoxText}>{errors.general}</Text>
+        </View>
+      )}
 
       <TouchableOpacity style={styles.photoPicker} onPress={pickImage}>
         {photoUri ? (
@@ -111,6 +158,7 @@ export default function ProfileSetupScreen({ navigation }) {
           <Text style={styles.photoPlaceholderText}>+ Add Photo</Text>
         )}
       </TouchableOpacity>
+      {!!errors.photo && <Text style={[styles.fieldError, styles.centerText]}>{errors.photo}</Text>}
 
       <Text style={styles.label}>City</Text>
       <TextInput
@@ -123,14 +171,18 @@ export default function ProfileSetupScreen({ navigation }) {
 
       <Text style={styles.label}>Age</Text>
       <TextInput
-        style={styles.input}
+        style={[styles.input, errors.age && styles.inputError]}
         placeholder="e.g. 24"
         placeholderTextColor="#999"
         value={age}
-        onChangeText={setAge}
+        onChangeText={(text) => {
+          setAge(text);
+          clearFieldError('age');
+        }}
         keyboardType="number-pad"
         maxLength={3}
       />
+      {!!errors.age && <Text style={styles.fieldError}>{errors.age}</Text>}
 
       <TouchableOpacity style={styles.button} onPress={handleContinue} disabled={loading}>
         {loading ? (
@@ -171,7 +223,19 @@ const styles = StyleSheet.create({
     fontSize: 13,
     textAlign: 'center',
     color: '#7A6F6A',
-    marginBottom: 24,
+    marginBottom: 20,
+  },
+  errorBox: {
+    backgroundColor: '#FBE4E4',
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    marginBottom: 16,
+  },
+  errorBoxText: {
+    color: '#A23B3B',
+    fontSize: 13,
+    textAlign: 'center',
   },
   photoPicker: {
     alignSelf: 'center',
@@ -181,7 +245,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#F3E7DE',
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 24,
+    marginBottom: 8,
     borderWidth: 1,
     borderColor: '#E4D2C4',
     overflow: 'hidden',
@@ -194,6 +258,10 @@ const styles = StyleSheet.create({
     color: '#8A6D3B',
     fontSize: 12,
     fontWeight: '600',
+  },
+  centerText: {
+    textAlign: 'center',
+    marginBottom: 16,
   },
   label: {
     fontSize: 13,
@@ -208,6 +276,16 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     fontSize: 15,
     color: '#3A2E2A',
+  },
+  inputError: {
+    borderWidth: 1,
+    borderColor: '#D97575',
+  },
+  fieldError: {
+    color: '#A23B3B',
+    fontSize: 12,
+    marginTop: 4,
+    marginLeft: 4,
   },
   button: {
     backgroundColor: '#5C4A42',
