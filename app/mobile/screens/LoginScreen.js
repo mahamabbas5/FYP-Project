@@ -13,10 +13,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { signInWithEmailAndPassword, GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
 import { auth } from '../firebaseConfig';
 
-// If testing on a real phone via Expo Go, 'localhost' will NOT work —
-// use your PC's local network IP instead, e.g. http://192.168.1.5:5000
-const API_URL = 'http://localhost:5000';
-
 export default function LoginScreen({ navigation }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -63,8 +59,11 @@ export default function LoginScreen({ navigation }) {
     setLoading(true);
     try {
       await signInWithEmailAndPassword(auth, email, password);
+      // No manual navigation here — AuthContext's onAuthStateChanged
+      // listener picks up the sign-in, checks profile completeness, and
+      // shows the right screen automatically. Avoids a race where this
+      // screen might navigate before that check finishes.
       setLoading(false);
-      navigation.replace('Home');
     } catch (error) {
       setLoading(false);
 
@@ -103,24 +102,11 @@ export default function LoginScreen({ navigation }) {
     setGoogleLoading(true);
     try {
       const provider = new GoogleAuthProvider();
-      const result = await signInWithPopup(auth, provider);
-      const idToken = await result.user.getIdToken();
-
-      const response = await fetch(`${API_URL}/api/users/profile`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
-        },
-        body: JSON.stringify({ full_name: result.user.displayName || null }),
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to sync profile with server');
-      }
-
+      await signInWithPopup(auth, provider);
+      // Same as email login — AuthContext's listener handles the profile
+      // check and routing automatically, including creating a profile row
+      // on this user's very first Google sign-in.
       setGoogleLoading(false);
-      navigation.replace('Home');
     } catch (error) {
       setGoogleLoading(false);
       if (error.code === 'auth/popup-closed-by-user') {

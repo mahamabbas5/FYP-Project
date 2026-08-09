@@ -18,13 +18,41 @@ import { authFlags } from '../authFlags';
 // use your PC's local network IP instead, e.g. http://192.168.1.5:5000
 const API_URL = 'http://localhost:5000';
 
-// Restricted to Gmail addresses only, per product decision — this means
-// Outlook, Yahoo, university (.edu), and other domains will be rejected
-// even if they're otherwise valid, real email addresses.
+// Restricted to Gmail addresses only, per product decision.
 const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@gmail\.com$/i;
 
-// Requires: at least 8 characters, one uppercase, one lowercase, one number.
+// At least 8 characters, one uppercase, one lowercase, one number.
 const PASSWORD_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/;
+
+// Letters and spaces only, up to 20 characters — no digits or symbols.
+const FULL_NAME_REGEX = /^[A-Za-z\s]{1,20}$/;
+const FULL_NAME_MAX_LENGTH = 20;
+
+// Simple strength scale used only to give the user feedback as they type —
+// separate from PASSWORD_REGEX above, which is the actual hard requirement
+// enforced on submit. A password can be "weak" by this scale but still
+// pass the hard requirement, or vice versa — this is just a visual nudge.
+function getPasswordStrength(password) {
+  if (!password) return null;
+
+  let score = 0;
+  if (password.length >= 8) score++;
+  if (password.length >= 12) score++;
+  if (/[A-Z]/.test(password)) score++;
+  if (/[a-z]/.test(password)) score++;
+  if (/\d/.test(password)) score++;
+  if (/[^A-Za-z0-9]/.test(password)) score++;
+
+  if (score <= 2) return 'weak';
+  if (score <= 4) return 'medium';
+  return 'strong';
+}
+
+const STRENGTH_CONFIG = {
+  weak: { label: 'Weak', color: '#D97575', width: '33%' },
+  medium: { label: 'Medium', color: '#D9A34E', width: '66%' },
+  strong: { label: 'Strong', color: '#5FA872', width: '100%' },
+};
 
 export default function SignupScreen({ navigation }) {
   const [fullName, setFullName] = useState('');
@@ -34,14 +62,14 @@ export default function SignupScreen({ navigation }) {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [accountCreated, setAccountCreated] = useState(false);
 
-  // One error slot per field, shown directly under that field.
   const [errors, setErrors] = useState({
     fullName: '',
     email: '',
     password: '',
     confirmPassword: '',
-    general: '', // for things not tied to a specific field, e.g. "email already in use"
+    general: '',
   });
 
   const clearFieldError = (field) => {
@@ -50,12 +78,17 @@ export default function SignupScreen({ navigation }) {
     }
   };
 
+  const passwordStrength = getPasswordStrength(password);
+
   const validate = () => {
     const newErrors = { fullName: '', email: '', password: '', confirmPassword: '', general: '' };
     let isValid = true;
 
     if (!fullName.trim()) {
       newErrors.fullName = 'Please enter your name.';
+      isValid = false;
+    } else if (!FULL_NAME_REGEX.test(fullName.trim())) {
+      newErrors.fullName = `Name must be letters only (no numbers or symbols), up to ${FULL_NAME_MAX_LENGTH} characters.`;
       isValid = false;
     }
 
@@ -102,7 +135,7 @@ export default function SignupScreen({ navigation }) {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${idToken}`,
         },
-        body: JSON.stringify({ full_name: fullName }),
+        body: JSON.stringify({ full_name: fullName.trim() }),
       });
 
       if (!response.ok) {
@@ -113,7 +146,7 @@ export default function SignupScreen({ navigation }) {
       authFlags.suppressRedirect = false;
 
       setLoading(false);
-      navigation.replace('Login');
+      setAccountCreated(true); // shows the success screen below, replacing the form
     } catch (error) {
       authFlags.suppressRedirect = false;
       setLoading(false);
@@ -127,6 +160,22 @@ export default function SignupScreen({ navigation }) {
       }
     }
   };
+
+  if (accountCreated) {
+    return (
+      <View style={styles.container}>
+        <Text style={styles.brand}>FitCheck</Text>
+        <Text style={styles.title}>Account created successfully 🎉</Text>
+        <Text style={styles.subtitle}>
+          Your account is ready. Please log in with the credentials you just created.
+        </Text>
+
+        <TouchableOpacity style={styles.button} onPress={() => navigation.replace('Login')}>
+          <Text style={styles.buttonText}>Continue to Login</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
 
   return (
     <KeyboardAvoidingView
@@ -155,6 +204,7 @@ export default function SignupScreen({ navigation }) {
           setFullName(text);
           clearFieldError('fullName');
         }}
+        maxLength={FULL_NAME_MAX_LENGTH}
       />
       {!!errors.fullName && <Text style={styles.fieldError}>{errors.fullName}</Text>}
 
@@ -202,6 +252,25 @@ export default function SignupScreen({ navigation }) {
         </TouchableOpacity>
       </View>
       {!!errors.password && <Text style={styles.fieldError}>{errors.password}</Text>}
+
+      {!!passwordStrength && !errors.password && (
+        <View style={styles.strengthContainer}>
+          <View style={styles.strengthTrack}>
+            <View
+              style={[
+                styles.strengthFill,
+                {
+                  width: STRENGTH_CONFIG[passwordStrength].width,
+                  backgroundColor: STRENGTH_CONFIG[passwordStrength].color,
+                },
+              ]}
+            />
+          </View>
+          <Text style={[styles.strengthLabel, { color: STRENGTH_CONFIG[passwordStrength].color }]}>
+            {STRENGTH_CONFIG[passwordStrength].label}
+          </Text>
+        </View>
+      )}
 
       <Text style={styles.label}>
         Confirm Password <Text style={styles.required}>*</Text>
@@ -271,6 +340,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     color: '#7A6F6A',
     marginBottom: 20,
+    lineHeight: 20,
   },
   errorBox: {
     backgroundColor: '#FBE4E4',
@@ -326,6 +396,29 @@ const styles = StyleSheet.create({
   },
   eyeIcon: {
     padding: 6,
+  },
+  strengthContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 8,
+    marginLeft: 4,
+  },
+  strengthTrack: {
+    flex: 1,
+    height: 4,
+    backgroundColor: '#E4D2C4',
+    borderRadius: 2,
+    overflow: 'hidden',
+    marginRight: 8,
+  },
+  strengthFill: {
+    height: '100%',
+    borderRadius: 2,
+  },
+  strengthLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    minWidth: 50,
   },
   button: {
     backgroundColor: '#5C4A42',

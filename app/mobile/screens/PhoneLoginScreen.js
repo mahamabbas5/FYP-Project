@@ -69,8 +69,9 @@ export default function PhoneLoginScreen({ navigation }) {
     setLoading(true);
     try {
       await confirmationResult.confirm(otp);
+      // AuthContext's listener handles routing and profile-row creation
+      // automatically, same as the other sign-in methods.
       setLoading(false);
-      navigation.replace('ProfileSetup');
     } catch (error) {
       setLoading(false);
       let message = 'Invalid or expired code. Please try again.';

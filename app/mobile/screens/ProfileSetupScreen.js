@@ -12,12 +12,14 @@ import {
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { auth } from '../firebaseConfig';
+import { useAuthStatus } from '../AuthContext';
 
 // Same rule as other screens: if testing on a real phone via Expo Go,
 // 'localhost' won't work — use your PC's local network IP instead.
 const API_URL = 'http://localhost:5000';
 
-export default function ProfileSetupScreen({ navigation }) {
+export default function ProfileSetupScreen() {
+  const { markProfileComplete, bypassProfileSetupForNow } = useAuthStatus();
   const [city, setCity] = useState('');
   const [age, setAge] = useState('');
   const [photoUri, setPhotoUri] = useState(null);
@@ -112,7 +114,9 @@ export default function ProfileSetupScreen({ navigation }) {
     try {
       await saveProfile();
       setLoading(false);
-      navigation.replace('Home');
+      // Tells AuthContext the profile is now complete — it reactively
+      // swaps the navigator to show Home, no manual navigation needed.
+      markProfileComplete();
     } catch (error) {
       setLoading(false);
       setErrors((prev) => ({ ...prev, general: error.message || 'Something went wrong. Please try again.' }));
@@ -120,20 +124,19 @@ export default function ProfileSetupScreen({ navigation }) {
   };
 
   // Skip saves whatever was already filled in (if anything) without
-  // blocking on the rest, then moves on — same backend call, just doesn't
-  // require validation to pass first beyond the age-format check.
+  // blocking, then lets the user into the app for this session only —
+  // profile stays marked incomplete, so a future fresh login will offer
+  // this screen again.
   const handleSkip = async () => {
     setLoading(true);
     try {
       await saveProfile();
-      setLoading(false);
-      navigation.replace('Home');
     } catch (error) {
-      setLoading(false);
-      // Even if saving partial info fails, don't block the user from
-      // moving on — this screen is optional by design.
-      navigation.replace('Home');
+      // Even if saving partial info fails, don't block the user — this
+      // screen is optional by design.
     }
+    setLoading(false);
+    bypassProfileSetupForNow();
   };
 
   return (
