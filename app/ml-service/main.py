@@ -10,9 +10,6 @@ from mediapipe.tasks.python import vision as mp_vision
 
 app = FastAPI(title="FitCheck ML Service")
 
-# Allows the mobile app (running on a different port/origin) to call this
-# service directly from the browser. Wide open for development — tighten
-# this to specific origins before any real deployment.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -20,8 +17,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Load the pose landmark model once at startup, not per-request — this
-# model load is the slow part, so we don't want to repeat it on every call.
 MODEL_PATH = "pose_landmarker.task"
 
 base_options = mp_python.BaseOptions(model_asset_path=MODEL_PATH)

@@ -4,12 +4,25 @@ const cors = require('cors');
 const { Pool } = require('pg');
 const { initializeApp, cert } = require('firebase-admin/app');
 const { getAuth } = require('firebase-admin/auth');
+const twilio = require('twilio');
 
 const serviceAccount = require(process.env.FIREBASE_SERVICE_ACCOUNT_PATH);
 
 initializeApp({
   credential: cert(serviceAccount)
 });
+
+const twilioClient = twilio(process.env.TWILIO_ACCOUNT_SID, process.env.TWILIO_AUTH_TOKEN);
+
+// Test numbers — skip real Twilio SMS entirely and always use a fixed
+// code. Add as many as your team needs; no Twilio verification, no
+// trial-account restrictions, no cost. Same idea as Firebase's own
+// built-in test numbers, just implemented ourselves since we're not
+// using Firebase's phone auth anymore.
+const TEST_PHONE_NUMBERS = {
+  '+923001234567': '123456',
+  '+923009999999': '111111',
+};
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
@@ -62,7 +75,6 @@ app.post('/api/users/profile', verifyToken, async (req, res) => {
   }
 });
 
-// Get logged-in user's profile
 // Logout from all devices — revokes every refresh token for this user.
 // The current session's ID token stays valid until it naturally expires
 // (usually up to 1 hour), which is why the client also calls signOut()
@@ -77,6 +89,163 @@ app.post('/api/auth/logout-all', verifyToken, async (req, res) => {
   }
 });
 
+// Send an OTP via Twilio — bypasses Firebase's built-in phone auth
+// entirely, which requires a paid Blaze plan for real SMS delivery.
+app.post('/api/auth/phone/send-otp', async (req, res) => {
+  const { phoneNumber } = req.body;
+  if (!phoneNumber || !phoneNumber.startsWith('+')) {
+    return res.status(400).json({ error: 'Phone number must include country code, e.g. +923001234567' });
+  }
+
+  // Test numbers bypass Twilio entirely — free, unlimited, no SMS sent.
+  if (TEST_PHONE_NUMBERS[phoneNumber]) {
+    const otpCode = TEST_PHONE_NUMBERS[phoneNumber];
+    const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
+    try {
+      await pool.query(
+        'INSERT INTO phone_otps (phone_number, otp_code, expires_at) VALUES ($1, $2, $3)',
+        [phoneNumber, otpCode, expiresAt]
+      );
+      return res.json({ success: true });
+    } catch (err) {
+      console.error(err);
+      return res.status(500).json({ error: 'Failed to send verification code' });
+    }
+  }
+
+  const otpCode = Math.floor(100000 + Math.random() * 900000).toString(); // 6 digits
+  const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minute expiry
+
+  try {
+    await pool.query(
+      'INSERT INTO phone_otps (phone_number, otp_code, expires_at) VALUES ($1, $2, $3)',
+      [phoneNumber, otpCode, expiresAt]
+    );
+
+    await twilioClient.messages.create({
+      body: `Your FitCheck verification code is: ${otpCode}`,
+      from: process.env.TWILIO_PHONE_NUMBER,
+      to: phoneNumber,
+    });
+
+    res.json({ success: true });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to send verification code' });
+  }
+});
+
+// Verify the OTP, then get-or-create a Firebase user for this phone
+// number and issue a custom token. The client uses that token with
+// signInWithCustomToken() to complete a real Firebase sign-in — so
+// everything downstream (AuthContext, session persistence, the users
+// table) works exactly the same as email/Google sign-in.
+app.post('/api/auth/phone/verify-otp', async (req, res) => {
+  const { phoneNumber, otpCode } = req.body;
+  if (!phoneNumber || !otpCode) {
+    return res.status(400).json({ error: 'Phone number and code are required' });
+  }
+
+  try {
+    const result = await pool.query(
+      `SELECT * FROM phone_otps
+       WHERE phone_number = $1 AND otp_code = $2 AND expires_at > NOW()
+       ORDER BY created_at DESC LIMIT 1`,
+      [phoneNumber, otpCode]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(400).json({ error: 'Invalid or expired code' });
+    }
+
+    // Clean up used codes for this number so they can't be replayed
+    await pool.query('DELETE FROM phone_otps WHERE phone_number = $1', [phoneNumber]);
+
+    let firebaseUser;
+    try {
+      firebaseUser = await getAuth().getUserByPhoneNumber(phoneNumber);
+    } catch (err) {
+      // No existing Firebase user for this number — create one
+      firebaseUser = await getAuth().createUser({ phoneNumber });
+    }
+
+    const customToken = await getAuth().createCustomToken(firebaseUser.uid);
+    res.json({ customToken });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Verification failed' });
+  }
+});
+
+// Save a new body measurement scan for the logged-in user.
+app.post('/api/measurements', verifyToken, async (req, res) => {
+  const {
+    height_cm, weight_kg, shoulder_width_cm,
+    hip_width_cm, bust_circumference_cm, waist_circumference_cm,
+  } = req.body;
+
+  try {
+    // Look up our internal user id from the firebase_uid on the verified token.
+    const userResult = await pool.query(
+      'SELECT id FROM users WHERE firebase_uid = $1',
+      [req.user.uid]
+    );
+
+    if (userResult.rows.length === 0) {
+      return res.status(404).json({ error: 'User profile not found' });
+    }
+
+    const userId = userResult.rows[0].id;
+
+    const result = await pool.query(
+      `INSERT INTO body_measurements
+        (user_id, height_cm, weight_kg, shoulder_width_cm, hip_width_cm, bust_circumference_cm, waist_circumference_cm)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       RETURNING *`,
+      [userId, height_cm, weight_kg, shoulder_width_cm, hip_width_cm, bust_circumference_cm, waist_circumference_cm]
+    );
+
+    res.json(result.rows[0]);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to save measurements' });
+  }
+});
+
+// Get the logged-in user's most recent measurement scan.
+app.get('/api/measurements/me', verifyToken, async (req, res) => {
+  try {
+    const userResult = await pool.query(
+      'SELECT id FROM users WHERE firebase_uid = $1',
+      [req.user.uid]
+    );
+
+    if (userResult.rows.length === 0) {
+      return res.status(404).json({ error: 'User profile not found' });
+    }
+
+    const userId = userResult.rows[0].id;
+
+    const result = await pool.query(
+      `SELECT * FROM body_measurements
+       WHERE user_id = $1
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [userId]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'No measurements found for this user' });
+    }
+
+    res.json(result.rows[0]);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to load measurements' });
+  }
+});
+
+// Get logged-in user's profile
 app.get('/api/users/me', verifyToken, async (req, res) => {
   try {
     const result = await pool.query(

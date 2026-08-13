@@ -10,11 +10,12 @@ import {
   Platform,
 } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import { auth } from '../firebaseConfig';
 
-// Same rule as the Node backend calls: if testing on a real phone,
-// 'localhost' won't reach your PC — use your PC's local network IP.
-// This is a SEPARATE service from your Node backend (port 8000, not 5000).
+// ML service (Python/FastAPI, port 8000) does the actual measurement math.
 const ML_API_URL = 'http://localhost:8000';
+// Node backend (Express, port 5000) is what persists results to Postgres.
+const API_URL = 'http://localhost:5000';
 
 export default function BodyScanScreen({ navigation }) {
   const [permission, requestPermission] = useCameraPermissions();
@@ -103,6 +104,33 @@ export default function BodyScanScreen({ navigation }) {
 
       if (!response.ok) {
         throw new Error(data.detail || 'Failed to analyze photo');
+      }
+
+      // Persist this scan to our own database — separate call from the
+      // ML service, since that service doesn't know about our users
+      // table or have a way to identify who's asking.
+      try {
+        const idToken = await auth.currentUser.getIdToken();
+        await fetch(`${API_URL}/api/measurements`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            height_cm: data.measurements.height,
+            weight_kg: weightKg.trim() ? parseFloat(weightKg) : null,
+            shoulder_width_cm: data.measurements.shoulder_width,
+            hip_width_cm: data.measurements.hip_width,
+            bust_circumference_cm: data.measurements.bust_circumference,
+            waist_circumference_cm: data.measurements.waist_circumference,
+          }),
+        });
+      } catch (saveError) {
+        // Don't block showing results just because saving failed — the
+        // user still gets their measurements this session, but we log
+        // this so it's visible during development/debugging.
+        console.error('Failed to save measurements:', saveError);
       }
 
       setResult(data);
