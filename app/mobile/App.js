@@ -14,6 +14,31 @@ import BodyScanScreen from './screens/BodyScanScreen';
 
 const Stack = createNativeStackNavigator();
 
+// React Navigation uses this config to keep Chrome's address bar/history
+// synchronized with in-app navigation on Expo Web.
+const linking = {
+  prefixes: [],
+  config: {
+    screens: {
+      MainDrawer: {
+        path: '',
+        screens: {
+          Home: '',
+          'Try-On': 'try-on',
+          Style: 'style',
+          Vendors: 'vendors',
+          Profile: 'profile',
+        },
+      },
+      BodyScan: 'body-measurements',
+      Login: 'login',
+      Signup: 'signup',
+      ForgotPassword: 'forgot-password',
+      PhoneLogin: 'phone-login',
+      ProfileSetup: 'profile-setup',
+    },
+  },
+};
 
 function LoadingScreen() {
   return (
@@ -23,10 +48,7 @@ function LoadingScreen() {
   );
 }
 
-// Reads the routing decision from AuthContext — does NOT make the
-// decision itself. This is what eliminates the Home-then-ProfileSetup
-// flash: nothing renders until AuthContext has already resolved where
-// the user actually belongs.
+// Wait until AuthContext resolves the user's destination before rendering navigation.
 function Navigation() {
   const { user, showHome, showProfileSetup, stillDeciding } = useAuthStatus();
 
@@ -35,13 +57,24 @@ function Navigation() {
   }
 
   return (
-    <NavigationContainer>
+    <NavigationContainer linking={linking}>
       <Stack.Navigator screenOptions={{ headerShown: false }}>
         {user ? (
           showHome ? (
             <>
               <Stack.Screen name="MainDrawer" component={MainDrawer} />
-              <Stack.Screen name="BodyScan" component={BodyScanScreen} />
+              <Stack.Screen
+                name="BodyScan"
+                component={BodyScanScreen}
+                options={{
+                  headerShown: true,
+                  title: 'Body Measurements',
+                  headerBackTitle: 'Dashboard',
+                  headerTintColor: '#5C4A42',
+                  headerStyle: { backgroundColor: '#FBF1EA' },
+                  headerShadowVisible: false,
+                }}
+              />
             </>
           ) : showProfileSetup ? (
             <Stack.Screen name="ProfileSetup" component={ProfileSetupScreen} />
