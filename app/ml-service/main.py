@@ -288,6 +288,302 @@ def bmi_adjusted_depth_ratio(height_cm, weight_kg):
     return max(0.65, min(0.95, ratio))  # clamp to a sane range
 
 
+
+# Two-view and styling-analysis helpers. The estimates remain heuristic and
+# should be validated against tape measurements before production use.
+LM_LEFT_EYE, LM_RIGHT_EYE = 2, 5
+LM_LEFT_EAR, LM_RIGHT_EAR = 7, 8
+LM_MOUTH_LEFT, LM_MOUTH_RIGHT = 9, 10
+
+SKIN_TONE_CATEGORIES = [
+    {"name": "Fair", "max_lightness": 200, "fitzpatrick_estimate": "I-II",
+     "recommended_colors": ["Soft Rose", "Sage Green", "Powder Blue", "Lavender"],
+     "avoid_colors": ["Neon Yellow", "Bright Orange"]},
+    {"name": "Light Medium", "max_lightness": 175, "fitzpatrick_estimate": "III",
+     "recommended_colors": ["Coral", "Teal", "Warm Beige", "Burgundy"],
+     "avoid_colors": ["Pale Pastels", "Washed-out Grey"]},
+    {"name": "Medium", "max_lightness": 145, "fitzpatrick_estimate": "IV",
+     "recommended_colors": ["Mustard", "Emerald", "Rust", "Deep Plum"],
+     "avoid_colors": ["Muddy Brown", "Pale Yellow"]},
+    {"name": "Tan Deep", "max_lightness": 110, "fitzpatrick_estimate": "V",
+     "recommended_colors": ["Gold", "Deep Red", "Royal Blue", "Cream"],
+     "avoid_colors": ["Dark Brown", "Muted Olive"]},
+    {"name": "Deep", "max_lightness": 0, "fitzpatrick_estimate": "VI",
+     "recommended_colors": ["Bright White", "Fuchsia", "Cobalt Blue", "Gold"],
+     "avoid_colors": ["Dark Navy", "Charcoal"]},
+]
+
+
+def classify_skin_tone(average_bgr):
+    b, g, r = average_bgr
+    lightness = 0.299 * r + 0.587 * g + 0.114 * b
+    for category in SKIN_TONE_CATEGORIES:
+        if lightness >= category["max_lightness"]:
+            return category, lightness
+    return SKIN_TONE_CATEGORIES[-1], lightness
+
+
+def sample_skin_tone_from_pose(cv_image, landmarks, img_w, img_h):
+    def px(idx):
+        lm = landmarks[idx]
+        return lm.x * img_w, lm.y * img_h, lm.visibility
+
+    points = [px(i) for i in (
+        LM_LEFT_EYE, LM_RIGHT_EYE, LM_LEFT_EAR, LM_RIGHT_EAR,
+        LM_MOUTH_LEFT, LM_MOUTH_RIGHT
+    )]
+    if min(point[2] for point in points) < 0.4:
+        return None
+
+    left_eye, right_eye, left_ear, right_ear, mouth_left, mouth_right = points
+    mouth_y = (mouth_left[1] + mouth_right[1]) / 2
+    samples = []
+    for eye_x, eye_y, ear_x in (
+        (left_eye[0], left_eye[1], left_ear[0]),
+        (right_eye[0], right_eye[1], right_ear[0]),
+    ):
+        cheek_x = int((eye_x + ear_x) / 2)
+        cheek_y = int((eye_y + mouth_y) / 2)
+        half_box = max(3, int(abs(ear_x - eye_x) * 0.2))
+        x0, x1 = max(0, cheek_x - half_box), min(img_w, cheek_x + half_box)
+        y0, y1 = max(0, cheek_y - half_box), min(img_h, cheek_y + half_box)
+        region = cv_image[y0:y1, x0:x1]
+        if region.size:
+            samples.append(region.reshape(-1, 3).mean(axis=0))
+
+    if not samples:
+        return None
+    average_bgr = np.mean(samples, axis=0)
+    category, _ = classify_skin_tone(average_bgr)
+    return {
+        "tone_category": category["name"],
+        "fitzpatrick_estimate": category["fitzpatrick_estimate"],
+        "recommended_colors": category["recommended_colors"],
+        "avoid_colors": category["avoid_colors"],
+        "sampled_color_bgr": [round(float(v), 1) for v in average_bgr],
+        "notes": "Simplified lightness heuristic, not a trained or validated skin-tone model.",
+    }
+
+
+def classify_body_shape(shoulder_width, bust, waist, hip):
+    if bust is None or waist is None or hip is None:
+        return None
+    if abs(bust - hip) <= 5 and bust - waist >= 9 and hip - waist >= 9:
+        return "Hourglass"
+    if hip - bust >= 8:
+        return "Pear"
+    if waist >= bust - 5 or waist >= hip - 5:
+        return "Apple"
+    if bust - hip >= 8 or (shoulder_width and shoulder_width * 2.2 - hip >= 10):
+        return "Inverted Triangle"
+    return "Rectangle"
+
+
+def decode_and_detect(contents, label):
+    np_array = np.frombuffer(contents, np.uint8)
+    cv_image = cv2.imdecode(np_array, cv2.IMREAD_COLOR)
+    if cv_image is None:
+        raise HTTPException(status_code=400, detail=f"Could not decode the {label} photo.")
+    rgb_image = cv2.cvtColor(cv_image, cv2.COLOR_BGR2RGB)
+    mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb_image)
+    result = landmarker.detect(mp_image)
+    if not result.pose_landmarks:
+        raise HTTPException(status_code=422, detail=f"No person detected in the {label} photo. Keep your full body visible.")
+    landmarks = result.pose_landmarks[0]
+    if not has_confident_person(landmarks):
+        raise HTTPException(status_code=422, detail=f"Person/pose is unclear in the {label} photo. Improve lighting and keep your full body visible.")
+    return cv_image, result, landmarks
+
+
+def body_scale_from_height(landmarks, image_height, height_cm, label):
+    for name, idx in (("head", LM_NOSE), ("left ankle", LM_LEFT_ANKLE), ("right ankle", LM_RIGHT_ANKLE)):
+        if landmarks[idx].visibility < 0.5:
+            raise HTTPException(status_code=422, detail=f"The {name} is not clear in the {label} photo. Retake it with your full body in frame.")
+    nose_y = landmarks[LM_NOSE].y * image_height
+    ankle_y = (
+        landmarks[LM_LEFT_ANKLE].y * image_height
+        + landmarks[LM_RIGHT_ANKLE].y * image_height
+    ) / 2
+    span = ankle_y - nose_y
+    if span <= 0:
+        raise HTTPException(status_code=422, detail=f"Could not scale the {label} photo. Stand upright with your head and feet visible.")
+    return height_cm / (span / 0.88)
+
+
+def silhouette_width_at(mask, y):
+    row_index = max(0, min(mask.shape[0] - 1, int(y)))
+    pixels = np.where(mask[row_index, :] > 0.5)[0]
+    if len(pixels) < 2:
+        return None
+    return float(pixels[-1] - pixels[0])
+
+
+def torso_level_rows(landmarks, image_height):
+    shoulder_y = (
+        landmarks[LM_LEFT_SHOULDER].y + landmarks[LM_RIGHT_SHOULDER].y
+    ) * image_height / 2
+    hip_y = (
+        landmarks[LM_LEFT_HIP].y + landmarks[LM_RIGHT_HIP].y
+    ) * image_height / 2
+    span = hip_y - shoulder_y
+    if span <= 0:
+        raise HTTPException(status_code=422, detail="Could not locate the torso. Retake both photos standing upright.")
+    return {
+        "bust": shoulder_y + 0.30 * span,
+        "waist": shoulder_y + 0.65 * span,
+        "hip": hip_y,
+    }
+
+
+def ellipse_circumference_from_diameters(width_cm, depth_cm):
+    if width_cm is None or depth_cm is None or width_cm <= 0 or depth_cm <= 0:
+        return None
+    a, b = max(width_cm, depth_cm) / 2, min(width_cm, depth_cm) / 2
+    h = ((a - b) ** 2) / ((a + b) ** 2)
+    return math.pi * (a + b) * (1 + (3 * h) / (10 + math.sqrt(4 - 3 * h)))
+
+
+@app.post("/analyze-skin-tone")
+async def analyze_skin_tone(image: UploadFile = File(...)):
+    if not image.content_type or not image.content_type.startswith("image/"):
+        raise HTTPException(status_code=400, detail="File must be an image")
+    contents = await image.read()
+    np_array = np.frombuffer(contents, np.uint8)
+    cv_image = cv2.imdecode(np_array, cv2.IMREAD_COLOR)
+    if cv_image is None:
+        raise HTTPException(status_code=400, detail="Could not decode image")
+
+    gray = cv2.cvtColor(cv_image, cv2.COLOR_BGR2GRAY)
+    cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
+    face_cascade = cv2.CascadeClassifier(cascade_path)
+    if face_cascade.empty():
+        raise HTTPException(status_code=500, detail="Face detector model is unavailable.")
+    faces = face_cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(80, 80))
+    if len(faces) == 0:
+        raise HTTPException(status_code=422, detail="No face detected. Please upload a clear, well-lit front-facing photo.")
+    x, y, w, h = max(faces, key=lambda face: face[2] * face[3])
+    x0, x1 = x + int(w * 0.35), x + int(w * 0.65)
+    y0, y1 = y + int(h * 0.45), y + int(h * 0.65)
+    region = cv_image[y0:y1, x0:x1]
+    if not region.size:
+        raise HTTPException(status_code=422, detail="Could not sample a skin region. Please retake the photo.")
+    average_bgr = region.reshape(-1, 3).mean(axis=0)
+    category, lightness = classify_skin_tone(average_bgr)
+    return {
+        "tone_category": category["name"],
+        "fitzpatrick_estimate": category["fitzpatrick_estimate"],
+        "recommended_colors": category["recommended_colors"],
+        "avoid_colors": category["avoid_colors"],
+        "sampled_color_bgr": [round(float(v), 1) for v in average_bgr],
+        "notes": "Simplified face-region lightness heuristic; not trained or validated against a labeled dataset.",
+    }
+
+
+@app.post("/estimate-measurements-2view")
+async def estimate_measurements_2view(
+    front_image: UploadFile = File(...),
+    side_image: UploadFile = File(...),
+    height_cm: float = Form(...),
+    weight_kg: float = Form(None),
+):
+    """Estimate body dimensions from matched front and side full-body photos.
+
+    Front silhouette supplies width diameters; side silhouette supplies depth
+    diameters. Their ellipse perimeter is an approximation, not a clinical or
+    tailoring-grade measurement. Both images are independently scaled using
+    the user's entered height.
+    """
+    for label, upload in (("front", front_image), ("side", side_image)):
+        if not upload.content_type or not upload.content_type.startswith("image/"):
+            raise HTTPException(status_code=400, detail=f"The {label} file must be an image.")
+    if not 100 <= height_cm <= 230:
+        raise HTTPException(status_code=400, detail="Please provide a realistic height in centimeters (100-230).")
+    if weight_kg is not None and not 30 <= weight_kg <= 200:
+        raise HTTPException(status_code=400, detail="Please provide a realistic weight in kilograms (30-200).")
+
+    front_bytes, side_bytes = await front_image.read(), await side_image.read()
+    front_cv, front_result, front_lm = decode_and_detect(front_bytes, "front")
+    side_cv, side_result, side_lm = decode_and_detect(side_bytes, "side")
+    front_h, front_w = front_cv.shape[:2]
+    side_h, side_w = side_cv.shape[:2]
+
+    front_scale = body_scale_from_height(front_lm, front_h, height_cm, "front")
+    side_scale = body_scale_from_height(side_lm, side_h, height_cm, "side")
+
+    if not front_result.segmentation_masks or not side_result.segmentation_masks:
+        raise HTTPException(status_code=422, detail="Could not segment the body in both photos. Retake them against a clear background.")
+    front_mask = front_result.segmentation_masks[0].numpy_view()
+    side_mask = side_result.segmentation_masks[0].numpy_view()
+    front_levels = torso_level_rows(front_lm, front_h)
+    side_levels = torso_level_rows(side_lm, side_h)
+
+    # Reject very weak hip/shoulder landmarks rather than returning misleading values.
+    for label, landmarks in (("front", front_lm), ("side", side_lm)):
+        if min(landmarks[i].visibility for i in (LM_LEFT_SHOULDER, LM_RIGHT_SHOULDER, LM_LEFT_HIP, LM_RIGHT_HIP)) < 0.5:
+            raise HTTPException(status_code=422, detail=f"Shoulders or hips are unclear in the {label} photo. Retake it.")
+
+    width_px = {name: silhouette_width_at(front_mask, y) for name, y in front_levels.items()}
+    depth_px = {name: silhouette_width_at(side_mask, y) for name, y in side_levels.items()}
+    widths_cm = {name: value * front_scale if value else None for name, value in width_px.items()}
+    depths_cm = {name: value * side_scale if value else None for name, value in depth_px.items()}
+
+    shoulder_width_px = math.hypot(
+        (front_lm[LM_LEFT_SHOULDER].x - front_lm[LM_RIGHT_SHOULDER].x) * front_w,
+        (front_lm[LM_LEFT_SHOULDER].y - front_lm[LM_RIGHT_SHOULDER].y) * front_h,
+    )
+    shoulder_width_cm = shoulder_width_px * front_scale
+    hip_width_cm = widths_cm["hip"]
+
+    circumferences = {
+        name: ellipse_circumference_from_diameters(widths_cm[name], depths_cm[name])
+        for name in ("bust", "waist", "hip")
+    }
+    measurements = {
+        "height": round(height_cm, 1),
+        "shoulder_width": round(shoulder_width_cm, 1),
+        "hip_width": round(hip_width_cm, 1) if hip_width_cm is not None else None,
+        "bust_circumference": round(circumferences["bust"], 1) if circumferences["bust"] is not None else None,
+        "waist_circumference": round(circumferences["waist"], 1) if circumferences["waist"] is not None else None,
+        "hip_circumference": round(circumferences["hip"], 1) if circumferences["hip"] is not None else None,
+    }
+
+    plausible_ranges = {
+        "shoulder_width": (30, 55), "hip_width": (25, 55),
+        "bust_circumference": (70, 130), "waist_circumference": (55, 120),
+        "hip_circumference": (75, 135),
+    }
+    flags = {}
+    for key, value in measurements.items():
+        if key == "height":
+            continue
+        if value is None:
+            flags[key] = "could_not_estimate"
+        else:
+            low, high = plausible_ranges[key]
+            if not low <= value <= high:
+                flags[key] = f"out_of_plausible_range ({low}-{high}cm expected)"
+
+    body_shape = classify_body_shape(shoulder_width_cm, circumferences["bust"], circumferences["waist"], circumferences["hip"])
+    skin_tone = sample_skin_tone_from_pose(front_cv, front_lm, front_w, front_h)
+
+    return {
+        "measurements": measurements,
+        "body_shape": body_shape,
+        "skin_tone": skin_tone,
+        "quality_score": round(100 * min(
+            np.mean([front_lm[i].visibility for i in KEY_MEASUREMENT_LANDMARKS]),
+            np.mean([side_lm[i].visibility for i in KEY_MEASUREMENT_LANDMARKS]),
+        ), 1),
+        "flags": flags,
+        "needs_recapture": bool(flags),
+        "notes": (
+            "Two-view estimate: front silhouette provides width and side silhouette provides depth; "
+            "circumferences use an ellipse approximation. Both views are scaled independently using "
+            "the entered height. Skin tone and body shape are heuristic outputs and require validation "
+            "against labeled data and manual measurements."
+        ),
+    }
+
 @app.post("/estimate-measurements")
 async def estimate_measurements(
     image: UploadFile = File(...),
