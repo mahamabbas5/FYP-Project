@@ -565,6 +565,29 @@ async def estimate_measurements_2view(
 
     body_shape = classify_body_shape(shoulder_width_cm, circumferences["bust"], circumferences["waist"], circumferences["hip"])
     skin_tone = sample_skin_tone_from_pose(front_cv, front_lm, front_w, front_h)
+    if skin_tone is None:
+        # Fallback to the face-region sampling used by the separate skin-tone endpoint.
+        gray = cv2.cvtColor(front_cv, cv2.COLOR_BGR2GRAY)
+        cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
+        face_cascade = cv2.CascadeClassifier(cascade_path)
+        if not face_cascade.empty():
+            faces = face_cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(80, 80))
+            if len(faces):
+                x, y, w, h = max(faces, key=lambda face: face[2] * face[3])
+                x0, x1 = x + int(w * 0.35), x + int(w * 0.65)
+                y0, y1 = y + int(h * 0.45), y + int(h * 0.65)
+                face_region = front_cv[y0:y1, x0:x1]
+                if face_region.size:
+                    average_bgr = face_region.reshape(-1, 3).mean(axis=0)
+                    category, _ = classify_skin_tone(average_bgr)
+                    skin_tone = {
+                        "tone_category": category["name"],
+                        "fitzpatrick_estimate": category["fitzpatrick_estimate"],
+                        "recommended_colors": category["recommended_colors"],
+                        "avoid_colors": category["avoid_colors"],
+                        "sampled_color_bgr": [round(float(v), 1) for v in average_bgr],
+                        "notes": "Simplified face-region lightness heuristic; not a validated skin-tone model.",
+                    }
 
     return {
         "measurements": measurements,
