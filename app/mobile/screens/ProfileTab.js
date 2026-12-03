@@ -11,6 +11,7 @@ export default function ProfileTab() {
   const [profile, setProfile] = useState(null);
   const [profileLoading, setProfileLoading] = useState(true);
   const [profileError, setProfileError] = useState('');
+  const [styleDNA, setStyleDNA] = useState(null);
 
   useEffect(() => {
     let isActive = true;
@@ -41,6 +42,19 @@ export default function ProfileTab() {
         if (isActive) {
           setProfile(data);
           setProfileError('');
+        }
+
+        // A user may not have completed a body scan yet; that is not a profile error.
+        try {
+          const measurementsResponse = await fetch(`${API_URL}/api/measurements/me`, {
+            headers: { Authorization: `Bearer ${idToken}` },
+          });
+          if (measurementsResponse.ok) {
+            const latestScan = await measurementsResponse.json();
+            if (isActive) setStyleDNA(latestScan);
+          }
+        } catch (measurementError) {
+          console.warn('Could not load Style DNA:', measurementError);
         }
       } catch (error) {
         if (isActive) setProfileError(error.message || 'Could not load profile details.');
@@ -135,12 +149,12 @@ export default function ProfileTab() {
       <View style={styles.dnaRow}>
         <View style={styles.dnaCard}>
           <Text style={styles.dnaLabel}>SKIN TONE</Text>
-          <Text style={styles.dnaValue}>Not set</Text>
+          <Text style={styles.dnaValue}>{styleDNA?.skin_tone || 'Not set'}</Text>
         </View>
         <View style={styles.dnaCard}>
           <Ionicons name="body" size={18} color="#8A7F72" />
           <Text style={styles.dnaLabel}>BODY SHAPE</Text>
-          <Text style={styles.dnaValue}>Not set</Text>
+          <Text style={styles.dnaValue}>{styleDNA?.body_shape || 'Not set'}</Text>
         </View>
       </View>
 
