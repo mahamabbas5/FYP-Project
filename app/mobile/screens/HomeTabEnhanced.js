@@ -126,6 +126,16 @@ export default function HomeTab({ navigation }) {
         </Text>
       )}
 
+      <View style={styles.snapshotCard}>
+        <View style={styles.snapshotIcon}><Ionicons name="sparkles" size={19} color={COLORS.brown} /></View>
+        <View style={styles.snapshotCopy}>
+          <Text style={styles.snapshotEyebrow}>YOUR STYLE STUDIO</Text>
+          <Text style={styles.snapshotTitle}>Build your personal style profile</Text>
+          <Text style={styles.snapshotCaption}>Save your measurements and style details for more relevant recommendations.</Text>
+        </View>
+        <TouchableOpacity style={styles.snapshotArrow} onPress={() => navigation.navigate('Profile')} accessibilityRole="button"><Ionicons name="arrow-forward" size={17} color={COLORS.brown} /></TouchableOpacity>
+      </View>
+
       <View style={styles.sectionHeaderRow}>
         <View>
           <Text style={styles.sectionTitle}>Discover</Text>
@@ -276,6 +286,13 @@ const styles = StyleSheet.create({
   aiIcon: { width: 29, height: 29, borderRadius: 15, backgroundColor: '#E7D7C4', alignItems: 'center', justifyContent: 'center' },
   searchHint: { color: COLORS.muted, fontSize: 11, marginTop: -19, marginBottom: 20, paddingHorizontal: 5 },
   sectionHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 13 },
+  snapshotCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#E9EBDD', borderRadius: 18, padding: 15, marginBottom: 27, borderWidth: 1, borderColor: '#D8DDCD' },
+  snapshotIcon: { width: 38, height: 38, borderRadius: 19, backgroundColor: '#F8F5EB', alignItems: 'center', justifyContent: 'center', marginRight: 11 },
+  snapshotCopy: { flex: 1 },
+  snapshotEyebrow: { fontSize: 9, color: '#68765F', letterSpacing: 1, fontWeight: '800' },
+  snapshotTitle: { color: COLORS.brown, fontSize: 13, fontWeight: '700', marginTop: 4 },
+  snapshotCaption: { color: '#6F7468', fontSize: 10, lineHeight: 15, marginTop: 3 },
+  snapshotArrow: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#F8F5EB', alignItems: 'center', justifyContent: 'center', marginLeft: 8 },
   snapshotCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#E9EBDD', borderRadius: 18, padding: 15, marginBottom: 27, borderWidth: 1, borderColor: '#D8DDCD' },
   snapshotIcon: { width: 38, height: 38, borderRadius: 19, backgroundColor: '#F8F5EB', alignItems: 'center', justifyContent: 'center', marginRight: 11 },
   snapshotCopy: { flex: 1 },
