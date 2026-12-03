@@ -37,8 +37,6 @@ const PRODUCTS = [
     name: 'Everyday elegance',
     detail: 'Soft neutral co-ord',
     price: 'Rs. 4,999',
-    match: '98% match',
-    category: 'Western',
     category: 'Western',
     image: 'https://images.unsplash.com/photo-1539008835657-9e8e9680c956?w=700&q=85',
   },
@@ -46,8 +44,6 @@ const PRODUCTS = [
     name: 'Classic occasion',
     detail: 'A timeless statement',
     price: 'Rs. 6,500',
-    match: '95% match',
-    category: 'Eastern',
     category: 'Eastern',
     image: 'https://images.unsplash.com/photo-1610030469983-98e550d6193c?w=700&q=85',
   },
@@ -199,10 +195,10 @@ export default function HomeTab({ navigation }) {
         </View>
       </View>
       <View style={styles.quickActions}>
-        <TouchableOpacity style={styles.quickAction} onPress={() => navigation.navigate('BodyScan')}><View style={styles.quickActionIcon}><MaterialCommunityIcons name="tape-measure" size={20} color={COLORS.brown} /></View><Text style={styles.quickActionText}>My Fit</Text></TouchableOpacity>
-        <TouchableOpacity style={styles.quickAction} onPress={() => navigation.navigate('Try-On')}><View style={styles.quickActionIcon}><Ionicons name="shirt-outline" size={20} color={COLORS.brown} /></View><Text style={styles.quickActionText}>Try-On</Text></TouchableOpacity>
-        <TouchableOpacity style={styles.quickAction} onPress={() => navigation.navigate('Style')}><View style={styles.quickActionIcon}><Ionicons name="color-palette-outline" size={20} color={COLORS.brown} /></View><Text style={styles.quickActionText}>Style</Text></TouchableOpacity>
-        <TouchableOpacity style={styles.quickAction} onPress={() => navigation.navigate('Profile')}><View style={styles.quickActionIcon}><Ionicons name="person-outline" size={20} color={COLORS.brown} /></View><Text style={styles.quickActionText}>Profile</Text></TouchableOpacity>
+        <TouchableOpacity style={styles.quickAction} accessibilityRole="button" accessibilityLabel="Open body measurements" onPress={() => navigation.navigate('BodyScan')}><View style={styles.quickActionIcon}><MaterialCommunityIcons name="tape-measure" size={20} color={COLORS.brown} /></View><Text style={styles.quickActionText}>My Fit</Text></TouchableOpacity>
+        <TouchableOpacity style={styles.quickAction} accessibilityRole="button" accessibilityLabel="Open virtual try-on" onPress={() => navigation.navigate('Try-On')}><View style={styles.quickActionIcon}><Ionicons name="shirt-outline" size={20} color={COLORS.brown} /></View><Text style={styles.quickActionText}>Try-On</Text></TouchableOpacity>
+        <TouchableOpacity style={styles.quickAction} accessibilityRole="button" accessibilityLabel="Open style" onPress={() => navigation.navigate('Style')}><View style={styles.quickActionIcon}><Ionicons name="color-palette-outline" size={20} color={COLORS.brown} /></View><Text style={styles.quickActionText}>Style</Text></TouchableOpacity>
+        <TouchableOpacity style={styles.quickAction} accessibilityRole="button" accessibilityLabel="Open profile" onPress={() => navigation.navigate('Profile')}><View style={styles.quickActionIcon}><Ionicons name="person-outline" size={20} color={COLORS.brown} /></View><Text style={styles.quickActionText}>Profile</Text></TouchableOpacity>
       </View>
       <View style={styles.sectionHeaderRow}>
         <View>
@@ -239,7 +235,7 @@ export default function HomeTab({ navigation }) {
               <Image source={{ uri: product.image }} style={styles.productImage} />
               <View style={styles.productMatch}>
                 <Ionicons name="sparkles" size={11} color={COLORS.brown} />
-                <Text style={styles.productMatchText}>{product.match}</Text>
+                <Text style={styles.productMatchText}>STYLE PICK</Text>
               </View>
               <TouchableOpacity style={styles.heartButton} accessibilityRole="button" accessibilityLabel={(favorites.includes(product.name) ? 'Unsave ' : 'Save ') + product.name} onPress={() => toggleFavorite(product.name)}>
                 <Ionicons name={favorites.includes(product.name) ? 'heart' : 'heart-outline'} size={19} color={favorites.includes(product.name) ? '#B65D62' : COLORS.brown} />
@@ -287,16 +283,10 @@ const styles = StyleSheet.create({
   welcomeCaption: { color: COLORS.muted, fontSize: 13, marginTop: 7 },
   searchBar: { flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.surface, borderRadius: 25, paddingHorizontal: 15, minHeight: 49, marginBottom: 27, borderWidth: 1, borderColor: COLORS.border },
   searchInput: { flex: 1, color: COLORS.brown, fontSize: 13, paddingVertical: 10, paddingHorizontal: 9 },
+  clearSearch: { padding: 5 },
   aiIcon: { width: 29, height: 29, borderRadius: 15, backgroundColor: '#E7D7C4', alignItems: 'center', justifyContent: 'center' },
   searchHint: { color: COLORS.muted, fontSize: 11, marginTop: -19, marginBottom: 20, paddingHorizontal: 5 },
   sectionHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 13 },
-  snapshotCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#E9EBDD', borderRadius: 18, padding: 15, marginBottom: 27, borderWidth: 1, borderColor: '#D8DDCD' },
-  snapshotIcon: { width: 38, height: 38, borderRadius: 19, backgroundColor: '#F8F5EB', alignItems: 'center', justifyContent: 'center', marginRight: 11 },
-  snapshotCopy: { flex: 1 },
-  snapshotEyebrow: { fontSize: 9, color: '#68765F', letterSpacing: 1, fontWeight: '800' },
-  snapshotTitle: { color: COLORS.brown, fontSize: 13, fontWeight: '700', marginTop: 4 },
-  snapshotCaption: { color: '#6F7468', fontSize: 10, lineHeight: 15, marginTop: 3 },
-  snapshotArrow: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#F8F5EB', alignItems: 'center', justifyContent: 'center', marginLeft: 8 },
   snapshotCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#E9EBDD', borderRadius: 18, padding: 15, marginBottom: 27, borderWidth: 1, borderColor: '#D8DDCD' },
   snapshotIcon: { width: 38, height: 38, borderRadius: 19, backgroundColor: '#F8F5EB', alignItems: 'center', justifyContent: 'center', marginRight: 11 },
   snapshotCopy: { flex: 1 },
