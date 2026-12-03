@@ -182,6 +182,7 @@ app.post('/api/measurements', verifyToken, async (req, res) => {
   const {
     height_cm, weight_kg, shoulder_width_cm,
     hip_width_cm, bust_circumference_cm, waist_circumference_cm,
+    body_shape, skin_tone,
   } = req.body;
 
   try {
@@ -199,10 +200,10 @@ app.post('/api/measurements', verifyToken, async (req, res) => {
 
     const result = await pool.query(
       `INSERT INTO body_measurements
-        (user_id, height_cm, weight_kg, shoulder_width_cm, hip_width_cm, bust_circumference_cm, waist_circumference_cm)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
+        (user_id, height_cm, weight_kg, shoulder_width_cm, hip_width_cm, bust_circumference_cm, waist_circumference_cm, body_shape, skin_tone)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
        RETURNING *`,
-      [userId, height_cm, weight_kg, shoulder_width_cm, hip_width_cm, bust_circumference_cm, waist_circumference_cm]
+      [userId, height_cm, weight_kg, shoulder_width_cm, hip_width_cm, bust_circumference_cm, waist_circumference_cm, body_shape || null, skin_tone || null]
     );
 
     res.json(result.rows[0]);
