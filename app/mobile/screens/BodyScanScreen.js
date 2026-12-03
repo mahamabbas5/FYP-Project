@@ -99,6 +99,8 @@ export default function BodyScanScreen({ navigation }) {
               hip_width_cm: data.measurements.hip_width,
               bust_circumference_cm: data.measurements.bust_circumference,
               waist_circumference_cm: data.measurements.waist_circumference,
+              body_shape: data.body_shape || null,
+              skin_tone: data.skin_tone?.tone_category || null,
             }),
           });
           if (!saveResponse.ok) console.warn('Measurement scan was analyzed but could not be saved.');
