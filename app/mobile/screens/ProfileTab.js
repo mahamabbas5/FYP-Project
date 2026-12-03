@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, Alert } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, Alert, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { signOut } from 'firebase/auth';
 import { auth } from '../firebaseConfig';
@@ -8,6 +8,50 @@ const API_URL = 'http://localhost:5000';
 
 export default function ProfileTab() {
   const [loggingOut, setLoggingOut] = useState(false);
+  const [profile, setProfile] = useState(null);
+  const [profileLoading, setProfileLoading] = useState(true);
+  const [profileError, setProfileError] = useState('');
+
+  useEffect(() => {
+    let isActive = true;
+
+    const loadProfile = async () => {
+      const currentUser = auth.currentUser;
+      if (!currentUser) {
+        if (isActive) {
+          setProfileLoading(false);
+          setProfileError('Please sign in again to view your profile.');
+        }
+        return;
+      }
+
+      try {
+        const idToken = await currentUser.getIdToken();
+        const response = await fetch(`${API_URL}/api/users/me`, {
+          headers: { Authorization: `Bearer ${idToken}` },
+        });
+
+        if (!response.ok) {
+          throw new Error(response.status === 404
+            ? 'Profile details have not been saved yet.'
+            : 'Could not load profile details. Please try again.');
+        }
+
+        const data = await response.json();
+        if (isActive) {
+          setProfile(data);
+          setProfileError('');
+        }
+      } catch (error) {
+        if (isActive) setProfileError(error.message || 'Could not load profile details.');
+      } finally {
+        if (isActive) setProfileLoading(false);
+      }
+    };
+
+    loadProfile();
+    return () => { isActive = false; };
+  }, []);
 
   const handleLogout = async () => {
     try {
@@ -18,9 +62,15 @@ export default function ProfileTab() {
   };
 
   const handleLogoutAllDevices = async () => {
+    const currentUser = auth.currentUser;
+    if (!currentUser) {
+      Alert.alert('Session expired', 'Please sign in again.');
+      return;
+    }
+
     setLoggingOut(true);
     try {
-      const idToken = await auth.currentUser.getIdToken();
+      const idToken = await currentUser.getIdToken();
       const response = await fetch(`${API_URL}/api/auth/logout-all`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${idToken}` },
@@ -34,19 +84,52 @@ export default function ProfileTab() {
   };
 
   const identifier = auth.currentUser?.email || auth.currentUser?.phoneNumber || 'FitCheck User';
-  const displayName = auth.currentUser?.displayName || identifier;
+  const displayName = profile?.full_name || auth.currentUser?.displayName || identifier;
+  const city = profile?.city || 'Not added';
+  const age = profile?.age !== null && profile?.age !== undefined ? String(profile.age) : 'Not added';
 
   return (
-    <View style={styles.container}>
+    <ScrollView contentContainerStyle={styles.container}>
       <View style={styles.avatarPlaceholder}>
         <Ionicons name="person" size={36} color="#8A6D3B" />
       </View>
 
       <Text style={styles.name}>{displayName}</Text>
+      <Text style={styles.email}>{identifier}</Text>
       <View style={styles.styleLevelBadge}>
         <Ionicons name="checkmark-circle" size={12} color="#8A6D3B" />
         <Text style={styles.styleLevelText}>STYLE LEVEL: NEW</Text>
       </View>
+
+      <Text style={styles.sectionTitle}>Personal Details</Text>
+      {profileLoading ? (
+        <ActivityIndicator color="#8A6D3B" style={styles.profileLoader} />
+      ) : (
+        <>
+          {!!profileError && <Text style={styles.profileError}>{profileError}</Text>}
+          <View style={styles.detailsCard}>
+            <View style={styles.detailRow}>
+              <View style={styles.detailIcon}>
+                <Ionicons name="location-outline" size={19} color="#8A6D3B" />
+              </View>
+              <View style={styles.detailTextWrap}>
+                <Text style={styles.detailLabel}>CITY</Text>
+                <Text style={styles.detailValue}>{city}</Text>
+              </View>
+            </View>
+            <View style={styles.detailDivider} />
+            <View style={styles.detailRow}>
+              <View style={styles.detailIcon}>
+                <Ionicons name="calendar-outline" size={19} color="#8A6D3B" />
+              </View>
+              <View style={styles.detailTextWrap}>
+                <Text style={styles.detailLabel}>AGE</Text>
+                <Text style={styles.detailValue}>{age}</Text>
+              </View>
+            </View>
+          </View>
+        </>
+      )}
 
       <Text style={styles.sectionTitle}>Style DNA</Text>
       <View style={styles.dnaRow}>
@@ -60,8 +143,6 @@ export default function ProfileTab() {
           <Text style={styles.dnaValue}>Not set</Text>
         </View>
       </View>
-
-      <View style={styles.spacer} />
 
       <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
         <Text style={styles.logoutButtonText}>Log Out</Text>
@@ -78,17 +159,18 @@ export default function ProfileTab() {
           <Text style={styles.logoutAllButtonText}>Log Out of All Devices</Text>
         )}
       </TouchableOpacity>
-    </View>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
-    flex: 1,
+    flexGrow: 1,
     backgroundColor: '#FBF1EA',
     alignItems: 'center',
     paddingTop: 40,
     paddingHorizontal: 24,
+    paddingBottom: 24,
   },
   avatarPlaceholder: {
     width: 88,
@@ -105,6 +187,12 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: '700',
     color: '#3A2E2A',
+    marginBottom: 4,
+    textAlign: 'center',
+  },
+  email: {
+    fontSize: 12,
+    color: '#7A6F6A',
     marginBottom: 8,
   },
   styleLevelBadge: {
@@ -114,7 +202,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     paddingHorizontal: 12,
     paddingVertical: 5,
-    marginBottom: 32,
+    marginBottom: 24,
     gap: 5,
   },
   styleLevelText: {
@@ -129,12 +217,56 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#3A2E2A',
     marginBottom: 12,
+    marginTop: 4,
+  },
+  detailsCard: {
+    width: '100%',
+    backgroundColor: '#F3E7DE',
+    borderRadius: 14,
+    paddingHorizontal: 16,
+    borderWidth: 1,
+    borderColor: '#E4D2C4',
+    marginBottom: 20,
+  },
+  detailRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 13,
+  },
+  detailIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#FBF1EA',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
+  },
+  detailTextWrap: { flex: 1 },
+  detailLabel: {
+    fontSize: 10,
+    color: '#8A7F72',
+    letterSpacing: 0.6,
+  },
+  detailValue: {
+    fontSize: 14,
+    color: '#3A2E2A',
+    fontWeight: '600',
+    marginTop: 3,
+  },
+  detailDivider: { height: 1, backgroundColor: '#E4D2C4' },
+  profileLoader: { marginVertical: 20 },
+  profileError: {
+    color: '#A23B3B',
+    fontSize: 12,
+    marginBottom: 12,
+    alignSelf: 'flex-start',
   },
   dnaRow: {
     flexDirection: 'row',
     gap: 12,
     width: '100%',
-    marginBottom: 12,
+    marginBottom: 20,
   },
   dnaCard: {
     flex: 1,
@@ -157,9 +289,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginTop: 4,
   },
-  spacer: {
-    flex: 1,
-  },
   logoutButton: {
     backgroundColor: '#5C4A42',
     borderRadius: 24,
@@ -178,7 +307,7 @@ const styles = StyleSheet.create({
   logoutAllButton: {
     paddingVertical: 10,
     alignItems: 'center',
-    marginBottom: 24,
+    marginBottom: 8,
   },
   logoutAllButtonText: {
     color: '#8A6D3B',
