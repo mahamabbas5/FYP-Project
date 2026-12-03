@@ -232,9 +232,11 @@ app.post('/api/measurements', verifyToken, async (req, res) => {
     let bodyShapeStabilityNote = null;
 
     // A low-quality scan must not replace a previously accepted classification.
-    if (needs_recapture && previous && previous.body_shape) {
-      stableBodyShape = previous.body_shape;
-      bodyShapeStabilityNote = 'Scan quality was uncertain, so your previous body-shape result was kept. Retake both photos in a clear, consistent pose.';
+    if (needs_recapture) {
+      stableBodyShape = previous && previous.body_shape ? previous.body_shape : null;
+      bodyShapeStabilityNote = previous && previous.body_shape
+        ? 'Scan quality was uncertain, so your previous body-shape result was kept. Retake both photos in a clear, consistent pose.'
+        : 'Scan quality was uncertain, so FitCheck could not confirm a body-shape category. Retake both photos in a clear, consistent pose.';
     } else if (
       previous && previous.body_shape && stableBodyShape &&
       stableBodyShape !== previous.body_shape &&
