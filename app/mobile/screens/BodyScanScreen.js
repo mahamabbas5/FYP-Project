@@ -157,16 +157,6 @@ export default function BodyScanScreen({ navigation }) {
     );
   }
 
-  if (!permission.granted) {
-    return (
-      <View style={styles.centerContainer}>
-        <Text style={styles.title}>Camera access needed</Text>
-        <Text style={styles.subtitle}>Allow camera access to take your front and side photos. You can also upload existing photos.</Text>
-        <TouchableOpacity style={styles.button} onPress={requestPermission}><Text style={styles.buttonText}>Grant Permission</Text></TouchableOpacity>
-      </View>
-    );
-  }
-
   if (result) {
     const { measurements = {}, flags = {}, body_shape, skin_tone, quality_score, needs_recapture, notes } = result;
     return (
