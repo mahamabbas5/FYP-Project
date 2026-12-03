@@ -177,15 +177,36 @@ app.post('/api/auth/phone/verify-otp', async (req, res) => {
   }
 });
 
+// Compare body proportions, rather than raw centimetres, so small scan-to-scan
+// measurement noise does not immediately change a user's body-shape category.
+function proportionsAreConsistent(current, previous, tolerance = 0.05) {
+  const ratios = [
+    [current.bust_circumference_cm, current.hip_circumference_cm,
+      previous.bust_circumference_cm, previous.hip_circumference_cm],
+    [current.waist_circumference_cm, current.hip_circumference_cm,
+      previous.waist_circumference_cm, previous.hip_circumference_cm],
+    [current.shoulder_width_cm, current.hip_width_cm,
+      previous.shoulder_width_cm, previous.hip_width_cm],
+  ];
+
+  return ratios.every(([currentTop, currentBase, previousTop, previousBase]) => {
+    const values = [currentTop, currentBase, previousTop, previousBase].map(Number);
+    if (values.some((value) => !Number.isFinite(value) || value <= 0)) return false;
+    const currentRatio = values[0] / values[1];
+    const previousRatio = values[2] / values[3];
+    return Math.abs(currentRatio - previousRatio) <= tolerance;
+  });
+}
+
 // Save a new body measurement scan for the logged-in user.
 app.post('/api/measurements', verifyToken, async (req, res) => {
   const {
     height_cm, weight_kg, shoulder_width_cm,
     hip_width_cm, bust_circumference_cm, waist_circumference_cm,
+    hip_circumference_cm, body_shape, skin_tone, needs_recapture,
   } = req.body;
 
   try {
-    // Look up our internal user id from the firebase_uid on the verified token.
     const userResult = await pool.query(
       'SELECT id FROM users WHERE firebase_uid = $1',
       [req.user.uid]
@@ -196,16 +217,51 @@ app.post('/api/measurements', verifyToken, async (req, res) => {
     }
 
     const userId = userResult.rows[0].id;
+    const previousResult = await pool.query(
+      `SELECT body_shape, shoulder_width_cm, hip_width_cm,
+              bust_circumference_cm, waist_circumference_cm, hip_circumference_cm
+       FROM body_measurements
+       WHERE user_id = $1
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [userId]
+    );
+    const previous = previousResult.rows[0] || null;
+
+    let stableBodyShape = body_shape || null;
+    let bodyShapeStabilityNote = null;
+
+    // A low-quality scan must not replace a previously accepted classification.
+    if (needs_recapture) {
+      stableBodyShape = previous && previous.body_shape ? previous.body_shape : null;
+      bodyShapeStabilityNote = previous && previous.body_shape
+        ? 'Scan quality was uncertain, so your previous body-shape result was kept. Retake both photos in a clear, consistent pose.'
+        : 'Scan quality was uncertain, so FitCheck could not confirm a body-shape category. Retake both photos in a clear, consistent pose.';
+    } else if (
+      previous && previous.body_shape && stableBodyShape &&
+      stableBodyShape !== previous.body_shape &&
+      proportionsAreConsistent({
+        shoulder_width_cm, hip_width_cm, bust_circumference_cm,
+        waist_circumference_cm, hip_circumference_cm,
+      }, previous)
+    ) {
+      stableBodyShape = previous.body_shape;
+      bodyShapeStabilityNote = 'Your measured proportions are close to your previous scan, so FitCheck kept your previous body-shape category to avoid changes caused by photo-angle variation.';
+    }
 
     const result = await pool.query(
       `INSERT INTO body_measurements
-        (user_id, height_cm, weight_kg, shoulder_width_cm, hip_width_cm, bust_circumference_cm, waist_circumference_cm)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
+        (user_id, height_cm, weight_kg, shoulder_width_cm, hip_width_cm,
+         bust_circumference_cm, waist_circumference_cm, hip_circumference_cm,
+         body_shape, skin_tone)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
        RETURNING *`,
-      [userId, height_cm, weight_kg, shoulder_width_cm, hip_width_cm, bust_circumference_cm, waist_circumference_cm]
+      [userId, height_cm, weight_kg, shoulder_width_cm, hip_width_cm,
+        bust_circumference_cm, waist_circumference_cm, hip_circumference_cm,
+        stableBodyShape, skin_tone || null]
     );
 
-    res.json(result.rows[0]);
+    res.json({ ...result.rows[0], body_shape_stability_note: bodyShapeStabilityNote });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Failed to save measurements' });

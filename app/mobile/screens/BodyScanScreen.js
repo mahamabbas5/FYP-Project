@@ -99,9 +99,20 @@ export default function BodyScanScreen({ navigation }) {
               hip_width_cm: data.measurements.hip_width,
               bust_circumference_cm: data.measurements.bust_circumference,
               waist_circumference_cm: data.measurements.waist_circumference,
+              hip_circumference_cm: data.measurements.hip_circumference,
+              body_shape: data.body_shape || null,
+              skin_tone: data.skin_tone?.tone_category || null,
+              needs_recapture: !!data.needs_recapture,
             }),
           });
-          if (!saveResponse.ok) console.warn('Measurement scan was analyzed but could not be saved.');
+          if (!saveResponse.ok) {
+            console.warn('Measurement scan was analyzed but could not be saved.');
+          } else {
+            const savedMeasurement = await saveResponse.json();
+            // Show the stabilized value immediately, matching what Profile will load.
+            data.body_shape = savedMeasurement.body_shape || data.body_shape;
+            data.body_shape_stability_note = savedMeasurement.body_shape_stability_note || null;
+          }
         }
       } catch (saveError) { console.warn('Failed to save measurements:', saveError); }
       setResult(data);
@@ -174,6 +185,7 @@ export default function BodyScanScreen({ navigation }) {
         <View style={styles.featureCard}>
           <Text style={styles.featureTitle}>Body Shape</Text>
           <Text style={styles.featureValue}>{body_shape || 'Could not classify'}</Text>
+          {!!result.body_shape_stability_note && <Text style={styles.featureNote}>{result.body_shape_stability_note}</Text>}
         </View>
         <View style={styles.featureCard}>
           <Text style={styles.featureTitle}>Skin Tone Estimate</Text>
