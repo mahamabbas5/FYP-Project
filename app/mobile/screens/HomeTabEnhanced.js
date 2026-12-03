@@ -39,6 +39,7 @@ const PRODUCTS = [
     price: 'Rs. 4,999',
     match: '98% match',
     category: 'Western',
+    category: 'Western',
     image: 'https://images.unsplash.com/photo-1539008835657-9e8e9680c956?w=700&q=85',
   },
   {
@@ -46,6 +47,7 @@ const PRODUCTS = [
     detail: 'A timeless statement',
     price: 'Rs. 6,500',
     match: '95% match',
+    category: 'Eastern',
     category: 'Eastern',
     image: 'https://images.unsplash.com/photo-1610030469983-98e550d6193c?w=700&q=85',
   },
@@ -250,6 +252,8 @@ export default function HomeTab({ navigation }) {
         ))}
       </ScrollView>
 
+      {visibleProducts.length === 0 && <Text style={styles.emptyProducts}>No matching looks yet. Try another category or search.</Text>}
+
       <View style={styles.styleBanner}>
         <View style={styles.bannerCopy}>
           <Text style={styles.bannerEyebrow}>A STYLE THAT IS YOURS</Text>
@@ -331,6 +335,7 @@ const styles = StyleSheet.create({
   trendingHeader: { marginTop: 1 },
   productList: { gap: 13, paddingBottom: 25 },
   productCard: { width: 175 },
+  emptyProducts: { color: COLORS.muted, fontSize: 12, lineHeight: 18, paddingVertical: 12 },
   productImageWrap: { height: 205, borderRadius: 15, overflow: 'hidden', backgroundColor: COLORS.surface, marginBottom: 9 },
   productImage: { width: '100%', height: '100%' },
   productMatch: { position: 'absolute', left: 8, top: 8, flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: 'rgba(251,241,234,0.95)', borderRadius: 12, paddingHorizontal: 8, paddingVertical: 5 },
