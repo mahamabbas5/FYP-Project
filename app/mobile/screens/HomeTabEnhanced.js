@@ -169,14 +169,27 @@ export default function HomeTab({ navigation }) {
 
       <View style={styles.sectionHeaderRow}>
         <View>
+          <Text style={styles.sectionTitle}>Quick Access</Text>
+          <Text style={styles.sectionCaption}>Your fashion tools, all in one place</Text>
+        </View>
+      </View>
+      <View style={styles.quickActions}>
+        <TouchableOpacity style={styles.quickAction} onPress={() => navigation.navigate('BodyScan')}><View style={styles.quickActionIcon}><MaterialCommunityIcons name="tape-measure" size={20} color={COLORS.brown} /></View><Text style={styles.quickActionText}>My Fit</Text></TouchableOpacity>
+        <TouchableOpacity style={styles.quickAction} onPress={() => navigation.navigate('Try-On')}><View style={styles.quickActionIcon}><Ionicons name="shirt-outline" size={20} color={COLORS.brown} /></View><Text style={styles.quickActionText}>Try-On</Text></TouchableOpacity>
+        <TouchableOpacity style={styles.quickAction} onPress={() => navigation.navigate('Style')}><View style={styles.quickActionIcon}><Ionicons name="color-palette-outline" size={20} color={COLORS.brown} /></View><Text style={styles.quickActionText}>Style</Text></TouchableOpacity>
+        <TouchableOpacity style={styles.quickAction} onPress={() => navigation.navigate('Profile')}><View style={styles.quickActionIcon}><Ionicons name="person-outline" size={20} color={COLORS.brown} /></View><Text style={styles.quickActionText}>Profile</Text></TouchableOpacity>
+      </View>
+      <View style={styles.sectionHeaderRow}>
+        <View>
           <Text style={styles.sectionTitle}>Shop by Category</Text>
           <Text style={styles.sectionCaption}>A little inspiration for every day</Text>
         </View>
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryList}>
+        <TouchableOpacity style={styles.categoryItem} activeOpacity={0.8} onPress={() => setSelectedCategory('All')}><View style={[styles.categoryIcon, selectedCategory === 'All' && styles.categoryIconActive]}><Ionicons name="grid-outline" size={22} color={COLORS.brown} /></View><Text style={styles.categoryLabel}>All</Text></TouchableOpacity>
         {CATEGORIES.map((category) => (
-          <TouchableOpacity key={category.label} style={styles.categoryItem} activeOpacity={0.8}>
-            <View style={styles.categoryIcon}>
+          <TouchableOpacity key={category.label} style={styles.categoryItem} activeOpacity={0.8} onPress={() => setSelectedCategory(category.label)}>
+            <View style={[styles.categoryIcon, selectedCategory === category.label && styles.categoryIconActive]}>
               <Ionicons name={category.icon} size={22} color={COLORS.brown} />
             </View>
             <Text style={styles.categoryLabel}>{category.label}</Text>
@@ -189,13 +202,13 @@ export default function HomeTab({ navigation }) {
           <Text style={styles.sectionTitle}>Trending for You</Text>
           <Text style={styles.sectionCaption}>Curated inspiration from FitCheck</Text>
         </View>
-        <TouchableOpacity accessibilityRole="button">
-          <Text style={styles.seeAll}>SEE ALL</Text>
+        <TouchableOpacity accessibilityRole="button" onPress={() => setSelectedCategory('All')}>
+          <Text style={styles.seeAll}>CLEAR FILTER</Text>
         </TouchableOpacity>
       </View>
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.productList}>
-        {PRODUCTS.map((product) => (
+        {visibleProducts.map((product) => (
           <View key={product.name} style={styles.productCard}>
             <View style={styles.productImageWrap}>
               <Image source={{ uri: product.image }} style={styles.productImage} />
@@ -203,8 +216,8 @@ export default function HomeTab({ navigation }) {
                 <Ionicons name="sparkles" size={11} color={COLORS.brown} />
                 <Text style={styles.productMatchText}>{product.match}</Text>
               </View>
-              <TouchableOpacity style={styles.heartButton} accessibilityRole="button" accessibilityLabel={'Save ' + product.name}>
-                <Ionicons name="heart-outline" size={19} color={COLORS.brown} />
+              <TouchableOpacity style={styles.heartButton} accessibilityRole="button" accessibilityLabel={(favorites.includes(product.name) ? 'Unsave ' : 'Save ') + product.name} onPress={() => toggleFavorite(product.name)}>
+                <Ionicons name={favorites.includes(product.name) ? 'heart' : 'heart-outline'} size={19} color={favorites.includes(product.name) ? '#B65D62' : COLORS.brown} />
               </TouchableOpacity>
             </View>
             <Text style={styles.productName}>{product.name}</Text>
@@ -250,6 +263,18 @@ const styles = StyleSheet.create({
   aiIcon: { width: 29, height: 29, borderRadius: 15, backgroundColor: '#E7D7C4', alignItems: 'center', justifyContent: 'center' },
   searchHint: { color: COLORS.muted, fontSize: 11, marginTop: -19, marginBottom: 20, paddingHorizontal: 5 },
   sectionHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 13 },
+  snapshotCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#E9EBDD', borderRadius: 18, padding: 15, marginBottom: 27, borderWidth: 1, borderColor: '#D8DDCD' },
+  snapshotIcon: { width: 38, height: 38, borderRadius: 19, backgroundColor: '#F8F5EB', alignItems: 'center', justifyContent: 'center', marginRight: 11 },
+  snapshotCopy: { flex: 1 },
+  snapshotEyebrow: { fontSize: 9, color: '#68765F', letterSpacing: 1, fontWeight: '800' },
+  snapshotTitle: { color: COLORS.brown, fontSize: 13, fontWeight: '700', marginTop: 4 },
+  snapshotCaption: { color: '#6F7468', fontSize: 10, lineHeight: 15, marginTop: 3 },
+  snapshotArrow: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#F8F5EB', alignItems: 'center', justifyContent: 'center', marginLeft: 8 },
+  quickActions: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 27, gap: 8 },
+  quickAction: { flex: 1, alignItems: 'center' },
+  quickActionIcon: { width: 52, height: 52, borderRadius: 17, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, alignItems: 'center', justifyContent: 'center', marginBottom: 7 },
+  quickActionText: { color: COLORS.brown, fontSize: 10, fontWeight: '600' },
+  categoryIconActive: { backgroundColor: '#E7D7C4', borderColor: COLORS.gold },
   sectionTitle: { fontSize: 18, fontWeight: '700', color: COLORS.brown },
   sectionCaption: { fontSize: 11, color: COLORS.muted, marginTop: 3 },
   seeAll: { fontSize: 10, color: '#92764E', letterSpacing: 0.8, fontWeight: '700' },
