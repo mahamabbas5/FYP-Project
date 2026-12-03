@@ -7,7 +7,9 @@ import {
   ScrollView,
   Image,
   TextInput,
+  Alert,
 } from 'react-native';
+import { auth } from '../firebaseConfig';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 
 // Enhanced copy of HomeTab.js.
@@ -36,6 +38,7 @@ const PRODUCTS = [
     detail: 'Soft neutral co-ord',
     price: 'Rs. 4,999',
     match: '98% match',
+    category: 'Western',
     image: 'https://images.unsplash.com/photo-1539008835657-9e8e9680c956?w=700&q=85',
   },
   {
@@ -43,12 +46,22 @@ const PRODUCTS = [
     detail: 'A timeless statement',
     price: 'Rs. 6,500',
     match: '95% match',
+    category: 'Eastern',
     image: 'https://images.unsplash.com/photo-1610030469983-98e550d6193c?w=700&q=85',
   },
 ];
 
 export default function HomeTab({ navigation }) {
   const [search, setSearch] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('All');
+  const [favorites, setFavorites] = useState([]);
+  const firstName = auth.currentUser?.displayName?.trim()?.split(' ')[0] || 'there';
+  const visibleProducts = PRODUCTS.filter((product) => {
+    const matchesSearch = (product.name + ' ' + product.detail).toLowerCase().includes(search.trim().toLowerCase());
+    const matchesCategory = selectedCategory === 'All' || product.category === selectedCategory;
+    return matchesSearch && matchesCategory;
+  });
+  const toggleFavorite = (name) => setFavorites((current) => current.includes(name) ? current.filter((item) => item !== name) : [...current, name]);
 
   return (
     <ScrollView
@@ -71,7 +84,7 @@ export default function HomeTab({ navigation }) {
             accessibilityRole="button"
             accessibilityLabel="Notifications"
             style={styles.iconButton}
-            onPress={() => {}}
+            onPress={() => Alert.alert('Notifications', 'You are all caught up! New FitCheck updates will appear here.')}
           >
             <Ionicons name="notifications-outline" size={21} color={COLORS.brown} />
           </TouchableOpacity>
@@ -88,7 +101,7 @@ export default function HomeTab({ navigation }) {
 
       <View style={styles.welcomeBlock}>
         <Text style={styles.eyebrow}>YOUR PERSONAL STYLE SPACE</Text>
-        <Text style={styles.welcomeTitle}>Find your next{ '\n' }favourite look.</Text>
+        <Text style={styles.welcomeTitle}>Hello, {firstName}.{ '\n' }Find your next favourite look.</Text>
         <Text style={styles.welcomeCaption}>Discover pieces that feel like you.</Text>
       </View>
 
@@ -109,7 +122,7 @@ export default function HomeTab({ navigation }) {
       </View>
       {!!search.trim() && (
         <Text style={styles.searchHint}>
-          Your style prompt: “{search.trim()}” — AI styling search can be connected here.
+          Showing matching inspiration from your current FitCheck collection.
         </Text>
       )}
 
@@ -263,6 +276,13 @@ const styles = StyleSheet.create({
   aiIcon: { width: 29, height: 29, borderRadius: 15, backgroundColor: '#E7D7C4', alignItems: 'center', justifyContent: 'center' },
   searchHint: { color: COLORS.muted, fontSize: 11, marginTop: -19, marginBottom: 20, paddingHorizontal: 5 },
   sectionHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 13 },
+  snapshotCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#E9EBDD', borderRadius: 18, padding: 15, marginBottom: 27, borderWidth: 1, borderColor: '#D8DDCD' },
+  snapshotIcon: { width: 38, height: 38, borderRadius: 19, backgroundColor: '#F8F5EB', alignItems: 'center', justifyContent: 'center', marginRight: 11 },
+  snapshotCopy: { flex: 1 },
+  snapshotEyebrow: { fontSize: 9, color: '#68765F', letterSpacing: 1, fontWeight: '800' },
+  snapshotTitle: { color: COLORS.brown, fontSize: 13, fontWeight: '700', marginTop: 4 },
+  snapshotCaption: { color: '#6F7468', fontSize: 10, lineHeight: 15, marginTop: 3 },
+  snapshotArrow: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#F8F5EB', alignItems: 'center', justifyContent: 'center', marginLeft: 8 },
   snapshotCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#E9EBDD', borderRadius: 18, padding: 15, marginBottom: 27, borderWidth: 1, borderColor: '#D8DDCD' },
   snapshotIcon: { width: 38, height: 38, borderRadius: 19, backgroundColor: '#F8F5EB', alignItems: 'center', justifyContent: 'center', marginRight: 11 },
   snapshotCopy: { flex: 1 },
