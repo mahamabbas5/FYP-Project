@@ -54,26 +54,42 @@ app.get('/api/health', (req, res) => {
 });
 
 // Create or update profile after signup/login
+
 app.post('/api/users/profile', verifyToken, async (req, res) => {
-  const { full_name, city, age, profile_photo_url } = req.body;
+  const { full_name, city, age, profile_photo_url, account_type } = req.body;
   const firebase_uid = req.user.uid;
   const email = req.user.email || null;
 
+  // Only allow these two account types.
+  if (account_type !== undefined && !['customer', 'tailor'].includes(account_type)) {
+    return res.status(400).json({ error: 'Invalid account type' });
+  }
+
   try {
     const result = await pool.query(
-      `INSERT INTO users (firebase_uid, email, full_name, city, age, profile_photo_url, last_login_at)
-       VALUES ($1, $2, $3, $4, $5, $6, NOW())
+      `INSERT INTO users (
+         firebase_uid, email, full_name, city, age,
+         profile_photo_url, last_login_at, account_type
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, NOW(), $7)
        ON CONFLICT (firebase_uid)
-       DO UPDATE SET full_name = $3, city = $4, age = $5, profile_photo_url = $6, last_login_at = NOW()
+       DO UPDATE SET
+         full_name = COALESCE($3, users.full_name),
+         city = COALESCE($4, users.city),
+         age = COALESCE($5, users.age),
+         profile_photo_url = COALESCE($6, users.profile_photo_url),
+         last_login_at = NOW()
        RETURNING *`,
-      [firebase_uid, email, full_name, city, age, profile_photo_url]
+      [firebase_uid, email, full_name, city, age, profile_photo_url, account_type || 'customer']
     );
+
     res.json(result.rows[0]);
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Database error' });
   }
 });
+
 
 // Logout from all devices — revokes every refresh token for this user.
 // The current session's ID token stays valid until it naturally expires
@@ -315,6 +331,9 @@ app.get('/api/users/me', verifyToken, async (req, res) => {
     res.status(500).json({ error: 'Database error' });
   }
 });
+// Module 8 - Tailor Discovery routes
+app.use('/api/vendors', require('./vendors.routes')({ pool, verifyToken }));
+app.use('/api/tailor', require('./tailor.routes')({ pool, verifyToken }));
 
 const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => console.log(`Server running on port ${PORT}`));

@@ -11,6 +11,10 @@ import ProfileSetupScreen from './screens/ProfileSetupScreen';
 import ForgotPasswordScreen from './screens/ForgotPasswordScreen';
 import PhoneLoginScreen from './screens/PhoneLoginScreen';
 import BodyScanScreen from './screens/BodyScanScreen';
+import TailorProfileSetupScreen from './screens/TailorProfileSetupScreen';
+import TailorDashboardScreen from './screens/TailorDashboardScreen';
+import VendorDetailScreen from './screens/VendorDetailScreen';
+import VendorMapScreen from './screens/VendorMapScreen';
 
 const Stack = createNativeStackNavigator();
 
@@ -50,7 +54,14 @@ function LoadingScreen() {
 
 // Wait until AuthContext resolves the user's destination before rendering navigation.
 function Navigation() {
-  const { user, showHome, showProfileSetup, stillDeciding } = useAuthStatus();
+  const {
+    user,
+    showHome,
+    showProfileSetup,
+    showTailorSetup,
+    showTailorDashboard,
+    stillDeciding,
+  } = useAuthStatus();
 
   if (stillDeciding) {
     return <LoadingScreen />;
@@ -60,7 +71,39 @@ function Navigation() {
     <NavigationContainer linking={linking}>
       <Stack.Navigator screenOptions={{ headerShown: false }}>
         {user ? (
-          showHome ? (
+          showTailorSetup ? (
+            <Stack.Screen
+              name="TailorProfile"
+              component={TailorProfileSetupScreen}
+              options={{
+                headerShown: true,
+                title: 'Edit Boutique Profile',
+                headerTintColor: '#5C4A42',
+                headerStyle: { backgroundColor: '#FBF1EA' },
+              }}
+            />
+          ) : showTailorDashboard ? (
+            <>
+              <Stack.Screen
+                name="TailorDashboard"
+                component={TailorDashboardScreen}
+              />
+              <Stack.Screen
+                name="TailorProfile"
+                component={TailorProfileSetupScreen}
+              />
+              <Stack.Screen
+                name="VendorDetail"
+                component={VendorDetailScreen}
+                options={{
+                  headerShown: true,
+                  title: 'Tailor Details',
+                  headerTintColor: '#5C4A42',
+                  headerStyle: { backgroundColor: '#FBF1EA' },
+                }}
+              />
+            </>
+          ) : showHome ? (
             <>
               <Stack.Screen name="MainDrawer" component={MainDrawer} />
               <Stack.Screen
@@ -73,6 +116,26 @@ function Navigation() {
                   headerTintColor: '#5C4A42',
                   headerStyle: { backgroundColor: '#FBF1EA' },
                   headerShadowVisible: false,
+                }}
+              />
+              <Stack.Screen
+                name="VendorDetail"
+                component={VendorDetailScreen}
+                options={{
+                  headerShown: true,
+                  title: 'Tailor Details',
+                  headerTintColor: '#5C4A42',
+                  headerStyle: { backgroundColor: '#FBF1EA' },
+                }}
+              />
+              <Stack.Screen
+                name="VendorMap"
+                component={VendorMapScreen}
+                options={{
+                  headerShown: true,
+                  title: 'Tailor Map',
+                  headerTintColor: '#5C4A42',
+                  headerStyle: { backgroundColor: '#FBF1EA' },
                 }}
               />
             </>

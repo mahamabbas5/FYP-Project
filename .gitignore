@@ -1,0 +1,26 @@
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+**/serviceAccountKey.json
+**/firebase-adminsdk*.json
+
+# Dependencies
+node_modules/
+
+# Expo and build outputs
+.expo/
+dist/
+web-build/
+
+# Python generated files
+__pycache__/
+*.py[cod]
+
+# Local data files
+osm_raw.csv
+
+# Operating system files
+.DS_Store
+Thumbs.db

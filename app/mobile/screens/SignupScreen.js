@@ -57,6 +57,7 @@ const STRENGTH_CONFIG = {
 export default function SignupScreen({ navigation }) {
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
+  const [accountType, setAccountType] = useState('customer');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -135,12 +136,15 @@ export default function SignupScreen({ navigation }) {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${idToken}`,
         },
-        body: JSON.stringify({ full_name: fullName.trim() }),
-      });
+        body: JSON.stringify({
+          full_name: fullName.trim(),
+          account_type: accountType,
+        }),
+        });
 
-      if (!response.ok) {
-        throw new Error('Failed to create profile on server');
-      }
+        if (!response.ok) {
+          throw new Error('Failed to create profile on server');
+        }
 
       await signOut(auth);
       authFlags.suppressRedirect = false;
@@ -185,7 +189,43 @@ export default function SignupScreen({ navigation }) {
       <Text style={styles.brand}>FitCheck</Text>
       <Text style={styles.title}>Create Account</Text>
       <Text style={styles.subtitle}>Join the world of AI-curated fashion</Text>
+      <Text style={styles.label}>I want to join as:</Text>
 
+        <View style={styles.roleContainer}>
+          <TouchableOpacity
+            style={[
+              styles.roleButton,
+              accountType === 'customer' && styles.roleButtonSelected,
+            ]}
+            onPress={() => setAccountType('customer')}
+          >
+            <Text
+              style={[
+                styles.roleText,
+                accountType === 'customer' && styles.roleTextSelected,
+              ]}
+            >
+              Customer
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[
+              styles.roleButton,
+              accountType === 'tailor' && styles.roleButtonSelected,
+            ]}
+            onPress={() => setAccountType('tailor')}
+          >
+            <Text
+              style={[
+                styles.roleText,
+                accountType === 'tailor' && styles.roleTextSelected,
+              ]}
+            >
+              Tailor
+            </Text>
+          </TouchableOpacity>
+        </View>
       {!!errors.general && (
         <View style={styles.errorBox}>
           <Text style={styles.errorBoxText}>{errors.general}</Text>
@@ -360,6 +400,33 @@ const styles = StyleSheet.create({
     marginBottom: 6,
     marginTop: 12,
   },
+  roleContainer: {
+  flexDirection: 'row',
+  gap: 12,
+  marginTop: 8,
+},
+roleButton: {
+  flex: 1,
+  paddingVertical: 12,
+  borderRadius: 24,
+  borderWidth: 1,
+  borderColor: '#D8C5B8',
+  alignItems: 'center',
+  backgroundColor: '#F3E7DE',
+},
+roleButtonSelected: {
+  backgroundColor: '#5C4A42',
+  borderColor: '#5C4A42',
+},
+roleText: {
+  color: '#5C4A42',
+  fontSize: 14,
+  fontWeight: '600',
+},
+roleTextSelected: {
+  color: '#FFFFFF',
+},
+
   required: {
     color: '#D97575',
   },

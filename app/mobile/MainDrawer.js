@@ -3,9 +3,10 @@ import { createDrawerNavigator } from '@react-navigation/drawer';
 import { Ionicons } from '@expo/vector-icons';
 
 import HomeTab from './screens/HomeTabEnhanced';
-import { TryOnTab, StyleTab, VendorsTab } from './screens/PlaceholderTabs';
+import { TryOnTab, StyleTab } from './screens/PlaceholderTabs';
+import VendorsTab from './screens/VendorsTab';
 import ProfileTab from './screens/ProfileTab';
-
+ 
 const Drawer = createDrawerNavigator();
 
 const ICONS = {

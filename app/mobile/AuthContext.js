@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from './firebaseConfig';
 import { authFlags } from './authFlags';
+import { fetchMyTailor } from './vendorApi';
 
 // Same rule as the screens: swap for your PC's local IP if testing on a
 // real phone instead of a browser.
@@ -41,6 +42,8 @@ async function fetchOrCreateProfile(currentUser) {
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [profileComplete, setProfileComplete] = useState(null); // null = "don't know yet"
+  const [accountType, setAccountType] = useState('customer');
+  const [tailorProfileComplete, setTailorProfileComplete] = useState(null);
   const [sessionBypass, setSessionBypass] = useState(false); // set by "Skip for now"
   const [loading, setLoading] = useState(true);
 
@@ -56,17 +59,34 @@ export function AuthProvider({ children }) {
       setSessionBypass(false);
 
       if (currentUser) {
-        setProfileComplete(null); // triggers the loading screen while we check
-        try {
-          const profile = await fetchOrCreateProfile(currentUser);
-          setProfileComplete(!!(profile && profile.city && profile.age));
-        } catch (error) {
-          console.error('Profile check failed:', error);
-          setProfileComplete(true); // fail open rather than trap the user
-        }
-      } else {
-        setProfileComplete(null);
-      }
+  setProfileComplete(null);
+  setTailorProfileComplete(null);
+
+  try {
+    const profile = await fetchOrCreateProfile(currentUser);
+    const role = profile?.account_type === 'tailor' ? 'tailor' : 'customer';
+
+    setAccountType(role);
+
+    if (role === 'tailor') {
+      const tailorProfile = await fetchMyTailor();
+      setTailorProfileComplete(!!tailorProfile);
+      setProfileComplete(true);
+    } else {
+      setTailorProfileComplete(null);
+      setProfileComplete(!!(profile && profile.city && profile.age));
+    }
+  } catch (error) {
+    console.error('Profile check failed:', error);
+    setAccountType('customer');
+    setTailorProfileComplete(null);
+    setProfileComplete(true);
+  }
+} else {
+  setAccountType('customer');
+  setProfileComplete(null);
+  setTailorProfileComplete(null);
+}
 
       setLoading(false);
     });
@@ -74,20 +94,60 @@ export function AuthProvider({ children }) {
   }, []);
 
   // Called by ProfileSetupScreen once it successfully saves city/age.
-  const markProfileComplete = () => setProfileComplete(true);
+  const markProfileComplete = () => {
+  if (accountType === 'tailor') {
+    setTailorProfileComplete(true);
+  } else {
+    setProfileComplete(true);
+  }
+};
 
   // Called by ProfileSetupScreen's "Skip for now" — lets the user into
   // the app for this session without marking the profile as permanently
   // complete, so a future fresh login will still offer Profile Setup.
   const bypassProfileSetupForNow = () => setSessionBypass(true);
 
-  const showHome = !!user && (profileComplete === true || sessionBypass);
-  const showProfileSetup = !!user && profileComplete === false && !sessionBypass;
-  const stillDeciding = loading || (!!user && profileComplete === null);
+const showHome =
+  !!user &&
+  accountType === 'customer' &&
+  (profileComplete === true || sessionBypass);
+
+const showProfileSetup =
+  !!user &&
+  accountType === 'customer' &&
+  profileComplete === false &&
+  !sessionBypass;
+
+const showTailorSetup =
+  !!user &&
+  accountType === 'tailor' &&
+  tailorProfileComplete === false;
+
+const showTailorDashboard =
+  !!user &&
+  accountType === 'tailor' &&
+  tailorProfileComplete === true;
+
+const stillDeciding =
+  loading ||
+  (!!user &&
+    (accountType === 'tailor'
+      ? tailorProfileComplete === null
+      : profileComplete === null));
 
   return (
     <AuthContext.Provider
-      value={{ user, showHome, showProfileSetup, stillDeciding, markProfileComplete, bypassProfileSetupForNow }}
+      value={{
+  user,
+  accountType,
+  showHome,
+  showProfileSetup,
+  showTailorSetup,
+  showTailorDashboard,
+  stillDeciding,
+  markProfileComplete,
+  bypassProfileSetupForNow,
+}}
     >
       {children}
     </AuthContext.Provider>
