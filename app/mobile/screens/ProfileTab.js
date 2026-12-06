@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, Alert, ScrollView } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { signOut } from 'firebase/auth';
 import { auth } from '../firebaseConfig';
+import { notify } from '../vendorApi';
 
 const API_URL = 'http://localhost:5000';
 
@@ -71,14 +72,14 @@ export default function ProfileTab() {
     try {
       await signOut(auth);
     } catch (error) {
-      Alert.alert('Logout failed', error.message);
+      notify('Logout failed', error.message);
     }
   };
 
   const handleLogoutAllDevices = async () => {
     const currentUser = auth.currentUser;
     if (!currentUser) {
-      Alert.alert('Session expired', 'Please sign in again.');
+      notify('Session expired', 'Please sign in again.');
       return;
     }
 
@@ -93,7 +94,7 @@ export default function ProfileTab() {
       await signOut(auth);
     } catch (error) {
       setLoggingOut(false);
-      Alert.alert('Something went wrong', error.message);
+      notify('Something went wrong', error.message);
     }
   };
 

@@ -1,9 +1,9 @@
 ﻿// Replaces the "Vendors" placeholder in MainDrawer (Mockup M10: Vendor Discovery).
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, FlatList, TouchableOpacity, StyleSheet, ActivityIndicator, ScrollView, Alert } from 'react-native';
+import { View, Text, FlatList, TouchableOpacity, StyleSheet, ActivityIndicator, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
-import { fetchVendors, CITIES, GARMENTS, SORTS, theme, badgeColor, trustColor } from '../vendorApi';
+import { fetchVendors, CITIES, GARMENTS, SORTS, theme, badgeColor, trustColor, notify } from '../vendorApi';
 
 const Chip = ({ label, active, onPress, icon }) => (
   <TouchableOpacity onPress={onPress} style={[s.chip, active && s.chipOn]}>
@@ -39,7 +39,7 @@ export default function VendorsTab({ navigation }) {
     if (coords) { setCoords(null); return; }
     const { status } = await Location.requestForegroundPermissionsAsync();
     if (status !== 'granted') {                                   // FR10.4: fall back to the chosen city
-      Alert.alert('Location off', 'Showing vendors for the selected city instead.');
+      notify('Location off', 'Showing vendors for the selected city instead.');
       return;
     }
     const p = await Location.getCurrentPositionAsync({});
