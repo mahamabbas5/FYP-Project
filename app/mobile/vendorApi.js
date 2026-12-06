@@ -45,13 +45,21 @@ export const postContact = (id, body) => request(`/api/vendors/${id}/contact`, {
 
 // ---- tailor registration (Module 8) ----
 export const SPECIALIZATIONS = GARMENTS;
-export async function fetchMyTailor() {                    // null = this tailor has not registered a shop yet
-  const res = await fetch(`${API_URL}/api/tailor/me`, { headers: await authHeaders() });
+export async function fetchMyTailor({ signal } = {}) {
+  const res = await fetch(`${API_URL}/api/tailor/me`, {
+    headers: await authHeaders(),
+    signal,
+  });
+
   if (res.status === 404) return null;
+
   const data = await res.json().catch(() => ({}));
+
   if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+
   return data;
 }
+
 export const saveTailorProfile = (body) => request('/api/tailor/profile', { method: 'PUT', body: JSON.stringify(body) });
 export const fetchTailorRequests = () => request('/api/tailor/requests');
 export const fetchTailorReviews = () => request('/api/tailor/reviews');
