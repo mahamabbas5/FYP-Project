@@ -18,6 +18,13 @@ import VendorMapScreen from './screens/VendorMapScreen';
 
 const Stack = createNativeStackNavigator();
 
+const stackHeaderOptions = {
+  headerShown: true,
+  headerTintColor: '#5C4A42',
+  headerStyle: { backgroundColor: '#FBF1EA' },
+  headerShadowVisible: false,
+};
+
 // React Navigation uses this config to keep Chrome's address bar/history
 // synchronized with in-app navigation on Expo Web.
 const linking = {
@@ -77,10 +84,8 @@ function Navigation() {
               name="TailorProfile"
               component={TailorProfileSetupScreen}
               options={{
-                headerShown: true,
+                ...stackHeaderOptions,
                 title: 'Edit Boutique Profile',
-                headerTintColor: '#5C4A42',
-                headerStyle: { backgroundColor: '#FBF1EA' },
               }}
             />
           ) : showTailorDashboard ? (
@@ -92,15 +97,17 @@ function Navigation() {
               <Stack.Screen
                 name="TailorProfile"
                 component={TailorProfileSetupScreen}
+                options={{
+                  ...stackHeaderOptions,
+                  title: 'Edit Boutique Profile',
+                }}
               />
               <Stack.Screen
                 name="VendorDetail"
                 component={VendorDetailScreen}
                 options={{
-                  headerShown: true,
+                  ...stackHeaderOptions,
                   title: 'Tailor Details',
-                  headerTintColor: '#5C4A42',
-                  headerStyle: { backgroundColor: '#FBF1EA' },
                 }}
               />
             </>
@@ -111,32 +118,25 @@ function Navigation() {
                 name="BodyScan"
                 component={BodyScanScreen}
                 options={{
-                  headerShown: true,
+                  ...stackHeaderOptions,
                   title: 'Body Measurements',
                   headerBackTitle: 'Dashboard',
-                  headerTintColor: '#5C4A42',
-                  headerStyle: { backgroundColor: '#FBF1EA' },
-                  headerShadowVisible: false,
                 }}
               />
               <Stack.Screen
                 name="VendorDetail"
                 component={VendorDetailScreen}
                 options={{
-                  headerShown: true,
+                  ...stackHeaderOptions,
                   title: 'Tailor Details',
-                  headerTintColor: '#5C4A42',
-                  headerStyle: { backgroundColor: '#FBF1EA' },
                 }}
               />
               <Stack.Screen
                 name="VendorMap"
                 component={VendorMapScreen}
                 options={{
-                  headerShown: true,
+                  ...stackHeaderOptions,
                   title: 'Tailor Map',
-                  headerTintColor: '#5C4A42',
-                  headerStyle: { backgroundColor: '#FBF1EA' },
                 }}
               />
             </>
@@ -148,9 +148,30 @@ function Navigation() {
         ) : (
           <>
             <Stack.Screen name="Login" component={LoginScreen} />
-            <Stack.Screen name="Signup" component={SignupScreen} />
-            <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
-            <Stack.Screen name="PhoneLogin" component={PhoneLoginScreen} />
+            <Stack.Screen
+              name="Signup"
+              component={SignupScreen}
+              options={{
+                ...stackHeaderOptions,
+                title: 'Create Account',
+              }}
+            />
+            <Stack.Screen
+              name="ForgotPassword"
+              component={ForgotPasswordScreen}
+              options={{
+                ...stackHeaderOptions,
+                title: 'Reset Password',
+              }}
+            />
+            <Stack.Screen
+              name="PhoneLogin"
+              component={PhoneLoginScreen}
+              options={{
+                ...stackHeaderOptions,
+                title: 'Phone Login',
+              }}
+            />
           </>
         )}
       </Stack.Navigator>
