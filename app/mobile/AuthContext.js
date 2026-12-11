@@ -51,6 +51,7 @@ export function AuthProvider({ children }) {
   const [accountType, setAccountType] = useState(null);
   const [tailorProfileComplete, setTailorProfileComplete] = useState(null);
   const [sessionBypass, setSessionBypass] = useState(false); // set by "Skip for now"
+  const [isGuest, setIsGuest] = useState(false);
   const [loading, setLoading] = useState(true);
   const authCheckId = useRef(0);
   
@@ -71,6 +72,7 @@ export function AuthProvider({ children }) {
       }
 
       setUser(currentUser);
+      if (currentUser) setIsGuest(false);
       setSessionBypass(false);
       setLoading(true);
 
@@ -149,6 +151,10 @@ export function AuthProvider({ children }) {
   // complete, so a future fresh login will still offer Profile Setup.
   const bypassProfileSetupForNow = () => setSessionBypass(true);
 
+  // Guest mode: browse without an account.
+  const continueAsGuest = () => setIsGuest(true);
+  const exitGuest = () => setIsGuest(false);
+
 const showHome =
   !!user &&
   accountType === 'customer' &&
@@ -189,6 +195,9 @@ const stillDeciding =
   stillDeciding,
   markProfileComplete,
   bypassProfileSetupForNow,
+  isGuest: isGuest && !user,
+  continueAsGuest,
+  exitGuest,
 }}
     >
       {children}

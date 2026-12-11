@@ -4,10 +4,12 @@ import { Ionicons } from '@expo/vector-icons';
 import { signOut } from 'firebase/auth';
 import { auth } from '../firebaseConfig';
 import { notify } from '../vendorApi';
+import { useAuthStatus } from '../AuthContext';
 
 const API_URL = 'http://localhost:5000';
 
 export default function ProfileTab() {
+  const { isGuest, exitGuest } = useAuthStatus();
   const [loggingOut, setLoggingOut] = useState(false);
   const [profile, setProfile] = useState(null);
   const [profileLoading, setProfileLoading] = useState(true);
@@ -18,6 +20,10 @@ export default function ProfileTab() {
     let isActive = true;
 
     const loadProfile = async () => {
+        if (isGuest) {
+          if (isActive) setProfileLoading(false);
+          return;
+        }
       const currentUser = auth.currentUser;
       if (!currentUser) {
         if (isActive) {
@@ -66,7 +72,7 @@ export default function ProfileTab() {
 
     loadProfile();
     return () => { isActive = false; };
-  }, []);
+  }, [isGuest]);
 
   const handleLogout = async () => {
     try {
@@ -97,6 +103,27 @@ export default function ProfileTab() {
       notify('Something went wrong', error.message);
     }
   };
+    if (isGuest) {
+      return (
+        <View style={styles.container}>
+          <View style={styles.avatarPlaceholder}>
+            <Ionicons name="person-outline" size={36} color="#8A6D3B" />
+          </View>
+
+          <Text style={styles.name}>Browsing as Guest</Text>
+          <Text style={styles.email}>
+            Create an account to save your profile and measurements.
+          </Text>
+
+          <TouchableOpacity
+            style={styles.logoutButton}
+            onPress={exitGuest}
+          >
+            <Text style={styles.logoutButtonText}>Sign In or Create Account</Text>
+          </TouchableOpacity>
+        </View>
+      );
+    }
 
   const identifier = auth.currentUser?.email || auth.currentUser?.phoneNumber || 'FitCheck User';
   const displayName = profile?.full_name || auth.currentUser?.displayName || identifier;

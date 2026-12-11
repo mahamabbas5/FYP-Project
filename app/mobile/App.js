@@ -56,6 +56,7 @@ function LoadingScreen() {
 function Navigation() {
   const {
     user,
+    isGuest,
     showHome,
     showProfileSetup,
     showTailorSetup,
@@ -70,7 +71,7 @@ function Navigation() {
   return (
     <NavigationContainer linking={linking}>
       <Stack.Navigator screenOptions={{ headerShown: false }}>
-        {user ? (
+        {user || isGuest ? (
           showTailorSetup ? (
             <Stack.Screen
               name="TailorProfile"
@@ -103,7 +104,7 @@ function Navigation() {
                 }}
               />
             </>
-          ) : showHome ? (
+          ) : (isGuest || showHome) ? (
             <>
               <Stack.Screen name="MainDrawer" component={MainDrawer} />
               <Stack.Screen
