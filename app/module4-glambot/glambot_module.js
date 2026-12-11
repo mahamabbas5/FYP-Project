@@ -173,472 +173,416 @@
           return { reply: buildReply('image_query', ent, lk, true), intent: 'image_query', module: 'virtual_tryon', label: D.INTENTS.try_on.label, conf: .95, lang, lk, ent, chips: quickActions('try_on', lk), clarify: false, engine: engine === 'llm' ? 'LLM-powered (simulated)' : 'Rule-based', reason: 'image' };
         }
 
+        // ============================================================ multi-line composer
+        // The SHELL has a one-line <input>; long text scrolled sideways and hid what was typed.
+        // Swap it for a textarea that grows up to ~5 lines, styled exactly like the original input.
+        (function upgradeComposer() {
+          const old = root.querySelector('[data-r="input"]');
+          const ta = document.createElement('textarea');
+          ta.setAttribute('data-r', 'input'); ta.rows = 1; ta.autocomplete = 'off';
+          ta.style.cssText = 'flex:1;border:none;outline:none;font-size:13px;font-family:inherit;padding:8px 4px;' +
+            'background:transparent;min-width:0;color:var(--ink);resize:none;line-height:1.45;max-height:112px;' +
+            'overflow-y:hidden;display:block;margin:0;';
+          old.replaceWith(ta);
+          root.querySelector('[data-r="compose"]').style.alignItems = 'flex-end';
+        })();
+        function autoGrow() {
+          const el = $('input'); el.style.height = 'auto';
+          const h = Math.min(el.scrollHeight, 112); el.style.height = h + 'px';
+          el.style.overflowY = el.scrollHeight > 112 ? 'auto' : 'hidden';
+        }
+        function setInput(v) { $('input').value = v || ''; autoGrow(); updateCounter(); }
+
+        // ============================================================ extra UI strings (added; existing ones unchanged)
+        Object.assign(UI.en, {
+          transcribing: 'Converting your voice to text…', noSpeech: "I couldn't hear anything — please try again.",
+          micBlocked: 'Microphone permission is blocked. Allow it in the browser address bar.', sketching: 'Drawing your sketch…',
+          copied: 'Copied!', copyFail: 'Could not copy.', editing: 'Edit your message and press Send (Esc to cancel).', editCancel: 'Edit cancelled.',
+          backend: 'Cannot reach Glam Bot. Make sure the backend is running (uvicorn main:app).', tooShort: 'Recording was too short.',
+          copy: 'Copy', edit: 'Edit', delConfirm: 'Delete this conversation and all its messages?', empty: 'No conversations yet.',
+          voiceNote: 'Record a voice note', voiceAttached: 'Voice note attached — add more or press Send.', noMic: 'No microphone found.',
+          removeVoice: 'Remove voice note', removePhoto: 'Remove photo'
+        });
+        Object.assign(UI.ur, {
+          transcribing: 'آپ کی آواز کو ٹیکسٹ میں بدلا جا رہا ہے…', noSpeech: 'کچھ سنائی نہیں دیا — دوبارہ کوشش کریں۔',
+          micBlocked: 'مائیکروفون کی اجازت بند ہے۔ براؤزر میں اجازت دیں۔', sketching: 'آپ کا خاکہ بن رہا ہے…',
+          copied: 'کاپی ہو گیا!', copyFail: 'کاپی نہیں ہو سکا۔', editing: 'پیغام میں ترمیم کریں اور بھیجیں (منسوخ کرنے کے لیے Esc)۔', editCancel: 'ترمیم منسوخ۔',
+          backend: 'گلیم بوٹ سے رابطہ نہیں ہو سکا۔ بیک اینڈ چلائیں۔', tooShort: 'ریکارڈنگ بہت مختصر تھی۔',
+          copy: 'کاپی', edit: 'ترمیم', delConfirm: 'کیا یہ گفتگو اور اس کے تمام پیغامات حذف کر دیں؟', empty: 'ابھی کوئی گفتگو نہیں۔',
+          voiceNote: 'وائس نوٹ ریکارڈ کریں', voiceAttached: 'وائس نوٹ شامل ہو گیا — مزید لکھیں یا بھیجیں۔', noMic: 'مائیکروفون نہیں ملا۔',
+          removeVoice: 'وائس نوٹ ہٹائیں', removePhoto: 'تصویر ہٹائیں'
+        });
+
         // ============================================================ state
-        const engine = host.engine === 'llm' ? 'llm' : 'rule', userId = host.userId || 'anonymous'; let uiLang = host.language === 'ur' ? 'ur' : 'en'; const imgCache = {};   // photos live in memory only (SEC-1)
-        let threads = [], activeId = null, busy = false, pendingImg = null, consent = { voice: false, image: false };
+        const userId = host.userId || 'anonymous';
+        let uiLang = host.language === 'ur' ? 'ur' : 'en';
+        let threads = [], activeId = null, busy = false, pendingImg = null, pendingVoice = null, editingMessage = null;
+        let consent = { voice: false, image: false };
+        const msgs = new Map();                       // message id -> message object (for copy / edit / hand-off)
         const t = (k) => UI[uiLang][k];
-        const clock = (ts) => new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-        const isUrdu = (s) => URDU_RE.test(s);
-        const uid = () => 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+        const isUrdu = (s) => URDU_RE.test(s || '');
+        const uid = () => 'tmp-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
-        // ============================================================ persistence per user
-        // ============================================================ persistence per user
-        // ============================================================ persistence per user
-        const API_BASE = 'http://127.0.0.1:8000/api/chat';
+        const MODULE_LABEL = { dress_sketch: 'Module 6 (Dress Sketch Generator)' };
+        Object.values(D.INTENTS).forEach((s) => { if (s.module) MODULE_LABEL[s.module] = s.label; });
 
+        // ============================================================ backend
+        const API_ORIGIN = (host.apiBase || 'http://127.0.0.1:8000').replace(/\/$/, '');
+        const API_BASE = API_ORIGIN + '/api/chat';
+        const mediaUrl = (u) => !u ? null : (/^(https?:|data:|blob:)/.test(u) ? u : API_ORIGIN + u);
         const kConsent = () => 'fc.m4:consent:' + userId;
+        const kActive = () => 'fc.m4:active:' + userId;
 
-        const saveConsent = () => store.set(kConsent(), consent);
         async function apiFetch(path, options = {}) {
-          const response = await fetch(`${API_BASE}${path}`, options);
-
+          const response = await fetch(API_BASE + path, options);
           if (!response.ok) {
-            const body = await response.text();
-            throw new Error(`Server error ${response.status}: ${body}`);
+            let detail = '';
+            try { detail = (await response.json()).detail || ''; } catch (e) { }
+            const err = new Error(detail || ('Server error ' + response.status));
+            err.status = response.status;
+            throw err;
           }
-
           return response.json();
         }
-        async function createBackendThread() {
-          const fd = new FormData();
-          fd.append('user_id', userId);
 
-          return apiFetch('/threads', {
-            method: 'POST',
-            body: fd
-          });
+        // POST form data and read the NDJSON event stream line by line
+        async function streamPost(path, fd, onEvent) {
+          const res = await fetch(API_BASE + path, { method: 'POST', body: fd });
+          if (!res.ok) {
+            let detail = '';
+            try { detail = (await res.json()).detail || ''; } catch (e) { }
+            const err = new Error(detail || ('Server error ' + res.status)); err.status = res.status; throw err;
+          }
+          const reader = res.body.getReader();
+          const dec = new TextDecoder();
+          let buf = '';
+          for (; ;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buf += dec.decode(value, { stream: true });
+            let i;
+            while ((i = buf.indexOf('\n')) >= 0) {
+              const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+              if (line) onEvent(JSON.parse(line));
+            }
+          }
+          if (buf.trim()) onEvent(JSON.parse(buf.trim()));
         }
+
+        // ============================================================ layer (fixes overlays not being clickable)
+        // glambot.css sets pointer-events:none on the layer, so sheets (consent, attach, camera) need it re-enabled.
+        function openLayer(html) { const l = $('layer'); l.innerHTML = html; l.style.pointerEvents = 'auto'; }
+        function closeLayer() { const l = $('layer'); l.innerHTML = ''; l.onclick = null; l.style.pointerEvents = ''; }
+
         // ============================================================ rendering
         function applyLang() {
           const rtl = uiLang === 'ur';
           ['chat', 'chips', 'compose'].forEach((id) => $(id).setAttribute('dir', rtl ? 'rtl' : 'ltr'));
           $('input').placeholder = t('ph'); $('input').classList.toggle('urdu', rtl);
+          $('input').style.fontFamily = rtl ? 'var(--urdu)' : 'inherit';
           $('input').dir = 'auto';
         }
+
+        // Light formatting for bot replies: **bold**, line breaks, bullet lines
+        function formatText(s) {
+          s = String(s || '').replace(/<\s*\/?\s*(start_of_image|end_of_image|image_soft_token|start_of_turn|end_of_turn)\s*>/gi, '')
+            .replace(/₹\s*/g, 'Rs ').replace(/\bINR\s*/g, 'Rs ').trim();
+          let h = esc(s);
+          h = h.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/(^|\n)\s*[*-]\s+/g, '$1• ');
+          return h.replace(/\n/g, '<br>');
+        }
+
         function bubbleHTML(m) {
-          const urdu = isUrdu(m.text || '');
+          const urdu = isUrdu(m.text);
           let inner = '';
-          if (m.hasImage) inner += `<span class="photo-note">📷 ${esc(t('photo'))}</span>` + (m.imgSrc ? `<img class="thumb" src="${m.imgSrc}" alt="">` : '') + (m.text && !m.imageOnly ? '<br>' : '');
-          if (!m.imageOnly) inner += (m.mode === 'voice' ? '🎙 ' : '') + esc(m.text);
+          if (m.role === 'user') {
+            if (m.imgSrc) inner += `<span class="photo-note">📷</span><img class="thumb" src="${esc(m.imgSrc)}" alt="">` + (m.text ? '<br>' : '');
+            inner += (m.mode === 'voice' ? '🎙 ' : '') + esc(m.text || '');
+          } else {
+            inner += m.text ? formatText(m.text) : (m.sketchPending ? '' : '<span class="typing"><i></i><i></i><i></i></span>');
+            if (m.sketchPending) {
+              inner += `<div class="photo-note" style="margin-top:8px">✏️ ${esc(t('sketching'))} <span class="typing"><i></i><i></i><i></i></span></div>`;
+            }
+            if (m.imgSrc) {
+              inner += `<a href="${esc(m.imgSrc)}" target="_blank" rel="noopener"><img class="thumb" src="${esc(m.imgSrc)}" alt="Design sketch" style="width:100%;max-width:260px;background:#fff"></a>`;
+            }
+          }
           let extra = '';
-          if (m.role === 'bot' && m.module) extra += `<div class="route-card" data-mod="${m.module}"><div class="ic">${ROUTE_ICON[m.module] || '✦'}</div><div class="t">${esc(m.label)}</div><div class="go">${esc(t('open'))} →</div></div>`;
+          if (m.role === 'bot' && m.module && !m.streaming) {
+            extra = `<div class="route-card" data-mod="${esc(m.module)}"><div class="ic">${ROUTE_ICON[m.module] || '✦'}</div><div class="t">${esc(MODULE_LABEL[m.module] || m.module)}</div><div class="go">${esc(t('open'))} →</div></div>`;
+          }
           return `<div class="bubble ${urdu ? 'urdu' : ''}" dir="auto">${inner}${extra}</div>`;
         }
-        let editingMessage = null;
-        function addRow(m, scroll = true) {
-          const row = document.createElement('div');
+
+        function actionsEl(m) {
+          const actions = document.createElement('div');
+          actions.className = 'prompt-actions';
+          let html = `<button type="button" class="prompt-copy" data-tooltip="${esc(t('copy'))}" aria-label="Copy"><span>▢</span></button>`;
+          if (m.role === 'user') html += `<button type="button" class="prompt-edit" data-tooltip="${esc(t('edit'))}" aria-label="Edit"><span>✎</span></button>`;
+          actions.innerHTML = html;
+          if (m.role === 'bot') actions.style.justifyContent = 'flex-start';
+          actions.querySelector('.prompt-copy').addEventListener('click', async () => {
+            try { await navigator.clipboard.writeText(m.text || ''); toast(t('copied')); }
+            catch (e) {
+              // fallback for non-secure origins
+              const ta = document.createElement('textarea'); ta.value = m.text || ''; document.body.appendChild(ta); ta.select();
+              try { document.execCommand('copy'); toast(t('copied')); } catch (er) { toast(t('copyFail')); } ta.remove();
+            }
+          });
+          const editBtn = actions.querySelector('.prompt-edit');
+          if (editBtn) editBtn.addEventListener('click', () => startEdit(m));
+          return actions;
+        }
+
+        function fillRow(row, m) {
           row.className = 'row ' + m.role;
           row.dataset.id = m.id;
-
           row.innerHTML = bubbleHTML(m);
-
-          // Add Copy and Edit actions only to user messages
-          if (m.role === 'user') {
-            const actions = document.createElement('div');
-            actions.className = 'prompt-actions';
-
-            
-            actions.innerHTML = `
-              <button type="button" class="prompt-copy"
-                      data-tooltip="Copy" aria-label="Copy prompt">
-                <span>▢</span>
-              </button>
-              <button type="button" class="prompt-edit"
-                      data-tooltip="Edit" aria-label="Edit prompt">
-                <span>✎</span>
-              </button>
-            `;
-
-
-            // Copy the original user prompt
-            actions.querySelector('.prompt-copy').addEventListener('click', async () => {
-              try {
-                await navigator.clipboard.writeText(m.text || '');
-                toast('Prompt copied!');
-              } catch (error) {
-                console.error(error);
-                toast('Could not copy prompt.');
-              }
-            });
-
-            // Put the original prompt back into the composer
-            actions.querySelector('.prompt-edit').addEventListener('click', () => {
-              const input = root.querySelector('[data-r="input"]');
-
-              editingMessage = {
-                id: m.id,
-                text: m.text,
-                threadId: activeId
-              };
-
-              if (input) {
-                input.value = m.text || '';
-                input.focus();
-                input.dispatchEvent(new Event('input', { bubbles: true }));
-                toast('Edit your message and press Send.');
-              } else {
-                console.error('Composer input not found');
-              }
-            });
-
-            row.appendChild(actions);
+          const canAct = m.role === 'user' ? !String(m.id).startsWith('tmp-') : (!m.streaming && m.text && m.intent !== 'greeting');
+          if (canAct) {
+            const a = actionsEl(m);
+            row.appendChild(a);
+            if (m.role === 'bot') {           // glambot.css only reveals actions on hover for user rows
+              const show = (v) => { a.style.opacity = v ? '1' : ''; a.style.visibility = v ? 'visible' : ''; };
+              row.onmouseenter = () => show(true); row.onmouseleave = () => show(false);
+              row.onclick = (e) => { if (!e.target.closest('a,.route-card,button')) show(true); };
+            }
           }
+          row.querySelectorAll('.route-card').forEach((c) => c.addEventListener('click', () => navigate(m)));
+        }
 
-          row.querySelectorAll('.route-card').forEach((c) => {
-            c.addEventListener('click', () => navigate(m));
-          });
-
+        const nearBottom = () => { const c = $('chat'); return c.scrollHeight - c.scrollTop - c.clientHeight < 120; };
+        function addRow(m, scroll = true) {
+          msgs.set(m.id, m);
+          const row = document.createElement('div');
+          fillRow(row, m);
           $('chat').appendChild(row);
-
-          if (scroll) {
-            $('chat').scrollTop = $('chat').scrollHeight;
-          }
+          if (scroll) $('chat').scrollTop = $('chat').scrollHeight;
+          return row;
+        }
+        function updateRow(row, m, oldId) {
+          if (oldId && oldId !== m.id) msgs.delete(oldId);
+          msgs.set(m.id, m);
+          const stick = nearBottom();
+          fillRow(row, m);
+          if (stick) $('chat').scrollTop = $('chat').scrollHeight;
         }
 
         function navigate(m) {
-          const payload = { intent: m.intent, entities: m.entities || {}, text: m.userText || '', image: imgCache[m.id] || null };
-          if (host.onNavigate) host.onNavigate(m.module, payload); else toast('Hand-off to ' + m.label + ' (host app not connected)');
+          const payload = { intent: m.intent, entities: extractEntities(m.userText || ''), text: m.userText || '', image: m.imgSrc || null };
+          if (host.onNavigate) host.onNavigate(m.module, payload);
+          else toast('Hand-off to ' + (MODULE_LABEL[m.module] || m.module) + ' (host app not connected)');
         }
         function renderChips(chips) {
           $('chips').innerHTML = (chips || []).slice(0, 4).map((c) => `<button class="chip ${uiLang === 'ur' || isUrdu(c.label) ? 'urdu' : ''}" data-t="${esc(c.text)}">✦ ${esc(c.label)}</button>`).join('');
           $('chips').querySelectorAll('.chip').forEach((b) => b.addEventListener('click', () => send(b.dataset.t)));
         }
-        function showTyping() { const r = document.createElement('div'); r.className = 'row bot'; r.dataset.r = 'typing'; r.innerHTML = '<div class="bubble"><span class="typing"><i></i><i></i><i></i></span></div>'; $('chat').appendChild(r); $('chat').scrollTop = 1e6; }
-        const hideTyping = () => { const x = $('typing'); if (x) x.remove(); };
-        let toastTimer; function toast(msg) { const old = root.querySelector('.toast'); if (old) old.remove(); const el = document.createElement('div'); el.className = 'toast'; el.textContent = msg; root.appendChild(el); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.remove(), 2600); }
-
+        let toastTimer;
+        function toast(msg, ms) {
+          const old = root.querySelector('.toast'); if (old) old.remove();
+          const el = document.createElement('div'); el.className = 'toast'; el.textContent = msg; root.appendChild(el);
+          clearTimeout(toastTimer); toastTimer = setTimeout(() => el.remove(), ms || 2600);
+        }
+        const chipLang = () => uiLang === 'ur' ? 'ur' : 'en';
 
         // ============================================================ threads
-        async function openThread(id, animate) {
-          activeId = id;
-          ctx = {
-            lastIntent: null,
-            lastGarment: null,
-            lastColor: null,
-            lastFabric: null
+        function toDisplay(r) {
+          return {
+            id: r.id, role: r.role, text: r.content, intent: r.intent, module: r.module,
+            imgSrc: mediaUrl(r.image_url), ts: Date.parse(r.created_at)
           };
+        }
 
+        async function openThread(id) {
+          activeId = id;
+          store.set(kActive(), id);
+          editingMessage = null;
           $('chat').innerHTML = '';
-
+          msgs.clear();
           try {
-            const msgs = await apiFetch(
-              `/history/${encodeURIComponent(userId)}/${encodeURIComponent(id)}`
-            );
-
-            if (!msgs.length) {
-              $('chat').innerHTML = '';
-              renderChips(quickActions(null, uiLang === 'ur' ? 'ur' : 'en'));
-              return;
-            }
-
-            const displayMsgs = msgs.map((m) => ({
-              id: m.id,
-              role: m.role,
-              text: m.content,
-              intent: m.intent,
-              module: m.module,
-              label: ({
-                virtual_tryon: 'Module 3 (Virtual Try-On)',
-                recommendation: 'Module 5 (Recommendation Engine)',
-                budget_optimizer: 'Module 5 (Budget Optimizer)',
-                dress_sketch: 'Module 6 (Dress Sketch Generator)',
-                hijab_styling: 'Module 7 (Hijab Styling)',
-                tailor_discovery: 'Module 8 (Tailor Discovery)'
-              })[m.module] || 'Glam Bot',
-              engine: m.engine,
-              ts: Date.parse(m.created_at),
-              chips: m.role === 'bot'
-                ? quickActions(m.intent, uiLang === 'ur' ? 'ur' : 'en')
-                : []
-            }));
-
-            displayMsgs.forEach((m) => addRow(m, false));
-
-            $('chat').scrollTop = 1e6;
-
-            const last = displayMsgs[displayMsgs.length - 1];
-
-            renderChips(
-              last && last.chips
-                ? last.chips
-                : quickActions(null, uiLang === 'ur' ? 'ur' : 'en')
-            );
+            const rows = await apiFetch(`/history/${encodeURIComponent(userId)}/${encodeURIComponent(id)}`);
+            let lastUser = '';
+            rows.map(toDisplay).forEach((m) => {
+              if (m.role === 'user') lastUser = m.text; else m.userText = lastUser;
+              addRow(m, false);
+            });
+            $('chat').scrollTop = $('chat').scrollHeight;
+            const lastBot = rows.filter((r) => r.role === 'bot').pop();
+            renderChips(quickActions(lastBot ? lastBot.intent : null, chipLang()));
           } catch (error) {
             console.error('Could not load chat history:', error);
-            toast('Could not load chat history. Please check your backend.');
+            if (error.status === 404) { threads = threads.filter((x) => x.id !== id); return startDraft(); }
+            toast(t('backend'));
           }
         }
 
-        async function newThread() {
-          try {
-            const th = await createBackendThread();
-
-            const thread = {
-              id: th.id,
-              title: th.title || 'New Chat',
-              createdAt: Date.now(),
-              updatedAt: Date.now()
-            };
-
-            threads.unshift(thread);
-            activeId = thread.id;
-
-            await openThread(thread.id, true);
-
-            if (typeof renderHistory === 'function') {
-              renderHistory();
-            }
-
-          } catch (error) {
-            console.error('Could not create chat thread:', error);
-            toast('Could not create a new chat. Please check your backend.');
-          }
+        // A new chat is only a draft on screen; it is saved (and appears in history) after the first message.
+        function startDraft() {
+          activeId = null;
+          editingMessage = null; pendingImg = null; pendingVoice = null; renderPending(); setInput('');
+          $('chat').innerHTML = '';
+          msgs.clear();
+          addRow({ id: 'tmp-greeting', role: 'bot', intent: 'greeting',
+                   text: D.REPLIES.greeting[uiLang === 'ur' ? 'ur' : 'en'] }, false);
+          renderChips(quickActions(null, chipLang()));
+        }
+        async function newThread() { startDraft(); }
+        async function ensureThread() {
+          if (activeId) return activeId;
+          const fd = new FormData(); fd.append('user_id', userId); fd.append('language', uiLang);
+          const th = await apiFetch('/threads', { method: 'POST', body: fd });
+          threads.unshift({ id: th.id, title: th.title || 'New Chat', createdAt: Date.now(), updatedAt: Date.now() });
+          activeId = th.id;
+          return th.id;
         }
 
-        
         function showHistory() {
-          const sorted = threads.slice().sort(
-            (a, b) => new Date(b.updatedAt) - new Date(a.updatedAt)
-          );
-
+          const sorted = threads.slice().sort((a, b) => b.updatedAt - a.updatedAt);
           const layer = $('layer');
-
+          layer.style.pointerEvents = '';
           layer.innerHTML = `
             <div class="scrim open" data-r="h-scrim"></div>
-
             <div class="side open ${uiLang === 'ur' ? 'rtl' : ''}">
-              <div class="hd">
-                <h3>${esc(t('hist'))}</h3>
-                <button class="circle-btn" data-r="h-close">✕</button>
-              </div>
-
-              <div style="padding:0 16px 12px">
-                <button class="btn primary" data-r="h-new">
-                  ${esc(t('newChat'))}
-                </button>
-              </div>
-
+              <div class="hd"><h3>${esc(t('hist'))}</h3><button class="circle-btn" data-r="h-close">✕</button></div>
+              <div style="padding:0 16px 12px"><button class="btn primary" data-r="h-new">${esc(t('newChat'))}</button></div>
               <div class="threads">
-                ${sorted.length ? sorted.map(th => `
-                  <div class="thread ${th.id === activeId ? 'active' : ''}"
-                      data-id="${esc(th.id)}">
-                    <div class="tt">
-                      <b>${esc(th.title)}</b>
-                      <small>${new Date(th.updatedAt).toLocaleString()}</small>
-                    </div>
-                    <button class="del" data-del="${esc(th.id)}">🗑</button>
-                  </div>
-                `).join('') : '<p style="padding:16px">No conversations yet.</p>'}
+                ${sorted.length ? sorted.map((th) => `
+                  <div class="thread ${th.id === activeId ? 'active' : ''}" data-id="${esc(th.id)}">
+                    <div class="tt"><b dir="auto">${esc(th.title)}</b><small>${new Date(th.updatedAt).toLocaleString()}</small></div>
+                    <button class="del" data-del="${esc(th.id)}" title="${esc(t('del'))}">🗑</button>
+                  </div>`).join('') : `<p style="padding:16px">${esc(t('empty'))}</p>`}
               </div>
-            </div>
-          `;
-
-          const closeHistory = () => {
-            layer.innerHTML = '';
-            layer.onclick = null;
-          };
+            </div>`;
 
           layer.onclick = async (e) => {
-            if (e.target.closest('[data-r="h-close"]') ||
-                e.target.closest('[data-r="h-scrim"]')) {
-              closeHistory();
-              return;
-            }
-
-            if (e.target.closest('[data-r="h-new"]')) {
-              closeHistory();
-              await newThread();
-              return;
-            }
-
+            if (e.target.closest('[data-r="h-close"]') || e.target.closest('[data-r="h-scrim"]')) { closeLayer(); return; }
+            if (e.target.closest('[data-r="h-new"]')) { closeLayer(); await newThread(); return; }
             const delButton = e.target.closest('[data-del]');
-
             if (delButton) {
               e.stopPropagation();
               const id = delButton.dataset.del;
-
-              if (!confirm('Delete this conversation and all its messages?')) return;
-
+              if (!confirm(t('delConfirm'))) return;
               try {
-                await apiFetch(
-                  `/threads/${encodeURIComponent(userId)}/${encodeURIComponent(id)}`,
-                  { method: 'DELETE' }
-                );
-
-                threads = threads.filter(th => th.id !== id);
-
-                if (id === activeId) {
-                  if (threads.length) {
-                    await openThread(threads[0].id);
-                  } else {
-                    closeHistory();
-                    await newThread();
-                    return;
-                  }
-                }
-
+                await apiFetch(`/threads/${encodeURIComponent(userId)}/${encodeURIComponent(id)}`, { method: 'DELETE' });
+                threads = threads.filter((th) => th.id !== id);
+                if (id === activeId) startDraft();
                 showHistory();
-                toast('Conversation deleted successfully.');
-              } catch (error) {
-                console.error(error);
-                toast('Could not delete conversation.');
-              }
+              } catch (error) { console.error(error); toast(t('backend')); }
               return;
             }
-
             const thread = e.target.closest('.thread');
-
-            if (thread) {
-              const id = thread.dataset.id;
-              closeHistory();
-              await openThread(id);
-            }
+            if (thread) { closeLayer(); if (thread.dataset.id !== activeId) await openThread(thread.dataset.id); }
           };
         }
 
-
-        // ============================================================ send pipeline
-        async function send(textOverride, opts) {
+        // ============================================================ edit
+        function startEdit(m) {
           if (busy) return;
+          editingMessage = { id: m.id, text: m.text, imgSrc: m.imgSrc, threadId: activeId };
+          pendingImg = null; pendingVoice = null; renderPending();
+          setInput(m.text || '');
+          $('input').focus();
+          toast(t('editing'), 3500);
+        }
+        function cancelEdit() { if (editingMessage) { editingMessage = null; setInput(''); toast(t('editCancel')); } }
 
-          const text = (
-            textOverride !== undefined ? textOverride : $('input').value
-          ).trim();
+        // ============================================================ send pipeline (streaming)
+        function dataUrlToBlob(dataUrl) {
+          const [head, b64] = dataUrl.split(',');
+          const mime = (head.match(/data:(.*?);/) || [])[1] || 'image/jpeg';
+          const bin = atob(b64); const arr = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+          return new Blob([arr], { type: mime });
+        }
 
-          const img = pendingImg;
-
-          if (!text && !img) return;
-
-          if (text.length > D.MAX_CHARS) {
-            toast(t('limit'));
-            return;
+        async function send(textOverride, opts) {
+          opts = opts || {};
+          if (busy) return;
+          const typed = (textOverride !== undefined ? textOverride : $('input').value).trim();
+          const edit = editingMessage && editingMessage.threadId === activeId ? editingMessage : null;
+          const img = edit ? null : pendingImg;
+          if (opts.voiceText && !edit) pendingVoice = { text: opts.voiceText };
+          const voice = edit ? null : pendingVoice;
+          if (voice) opts.voice = true;
+          const text = [typed, voice && voice.text].filter(Boolean).join('\n');
+          if (!text && !img && !(edit && edit.imgSrc)) return;
+          if (text.length > D.MAX_CHARS) { toast(t('limit')); return; }
+          if (!activeId) {
+            try { await ensureThread(); } catch (error) { console.error(error); toast(t('backend')); return; }
           }
 
-          // Image-only messages cannot be analysed by the backend yet.
-          if (img && !text) {
-            toast('Photo preview is available, but image analysis is not connected yet. Please add a text message.');
-            return;
+          busy = true; $('btn-send').disabled = true;
+          setInput(''); pendingImg = null; pendingVoice = null; editingMessage = null; renderPending();
+
+          // Editing: drop the edited prompt and everything after it from the screen (the server keeps the old version)
+          if (edit) {
+            const rows = Array.from($('chat').children);
+            const idx = rows.findIndex((r) => r.dataset.id === edit.id);
+            if (idx >= 0) rows.slice(idx).forEach((r) => { msgs.delete(r.dataset.id); r.remove(); });
           }
 
-          busy = true;
-          $('btn-send').disabled = true;
+          const um = { id: uid(), role: 'user', text, imgSrc: edit ? edit.imgSrc : img, mode: opts.voice ? 'voice' : 'text' };
+          const userRow = addRow(um);
+          const bm = { id: uid(), role: 'bot', text: '', streaming: true, userText: text };
+          const botRow = addRow(bm);
 
-          $('input').value = '';
-          pendingImg = null;
-          renderPending();
-          updateCounter();
+          const fd = new FormData();
+          fd.append('user_id', userId);
+          fd.append('thread_id', activeId);
+          fd.append('language', uiLang);
+          let path;
+          if (edit) { path = '/edit/stream'; fd.append('message_id', edit.id); fd.append('new_text', text); }
+          else { path = '/message/stream'; fd.append('text', text); if (img) fd.append('image', dataUrlToBlob(img), 'photo.jpg'); }
 
           const tid = activeId;
-          const isEditing = editingMessage !== null;
-          const editTarget = editingMessage;
-
-          const um = {
-            id: uid(),
-            role: 'user',
-            text: text,
-            ts: Date.now(),
-            hasImage: !!img,
-            imageOnly: false,
-            imgSrc: img || null,
-            mode: opts && opts.voice ? 'voice' : 'text'
-          };
-
-          if (!isEditing) {
-            addRow(um);
-          }
-          if (img) {
-            toast('Your photo is shown as a preview; it is not sent for image analysis.');
-          }
-
-          showTyping();
-
           try {
-            const fd = new FormData();
-            fd.append('text', text);
-            fd.append('thread_id', tid);
-            fd.append('variant', engine);
-            fd.append('user_id', userId);
-
-            let result;
-
-            if (isEditing) {
-              fd.append('message_id', editTarget.id);
-              fd.append('new_text', text);
-              fd.append('thread_id', tid);
-              fd.append('user_id', userId);
-
-              result = await apiFetch('/edit', {
-                method: 'POST',
-                body: fd
-              });
-
-              editingMessage = null;
-            } else {
-              fd.append('text', text);
-              fd.append('variant', engine);
-
-              result = await apiFetch('/message', {
-                method: 'POST',
-                body: fd
-              });
-            }
-
-            hideTyping();
-
-            const spec = D.INTENTS[result.intent] || {};
-            const chips = quickActions(
-              result.intent,
-              uiLang === 'ur' ? 'ur' : 'en'
-            );
-
-            const bm = {
-              id: uid(),
-              role: 'bot',
-              text: result.reply,
-              intent: result.intent,
-              module: result.routed_module,
-              label: spec.label || result.routed_module || 'Glam Bot',
-              ts: Date.now(),
-              chips: chips,
-              engine: result.engine,
-              userText: text
-            };
-
-            if (isEditing) {
-              await openThread(tid);
-            } else {
-              await openThread(tid);
-            }
-
-            renderChips(chips);
-
-            if (host.onRouted) {
-              host.onRouted({
-                intent: result.intent,
-                module: result.routed_module,
-                confidence: null,
-                language: uiLang,
-                entities: [],
-                clarify: result.intent === 'clarify'
-              });
-            }
-
+            await streamPost(path, fd, (ev) => {
+              if (tid !== activeId) return;                    // user switched chats mid-stream
+              if (ev.type === 'meta') {
+                const old = um.id; um.id = ev.user_message_id;
+                if (ev.user_image_url) um.imgSrc = mediaUrl(ev.user_image_url);
+                updateRow(userRow, um, old);
+                const th = threads.find((x) => x.id === tid); if (th && ev.title) th.title = ev.title;
+              } else if (ev.type === 'status' && ev.stage === 'sketch') {
+                bm.sketchPending = true; updateRow(botRow, bm);
+              } else if (ev.type === 'token') {
+                bm.text += ev.text; updateRow(botRow, bm);
+              } else if (ev.type === 'image') {
+                bm.imgSrc = mediaUrl(ev.url); bm.sketchPending = false; updateRow(botRow, bm);
+              } else if (ev.type === 'error') {
+                toast(ev.message);
+              } else if (ev.type === 'done') {
+                const old = bm.id;
+                Object.assign(bm, {
+                  id: ev.bot_message_id, text: ev.reply || bm.text, intent: ev.intent, module: ev.routed_module,
+                  imgSrc: mediaUrl(ev.image_url) || bm.imgSrc, streaming: false, sketchPending: false
+                });
+                updateRow(botRow, bm, old);
+                renderChips(quickActions(ev.intent, chipLang()));
+                const th = threads.find((x) => x.id === tid);
+                if (th) { th.updatedAt = Date.now(); if (ev.title) th.title = ev.title; }
+                if (host.onRouted) host.onRouted({ intent: ev.intent, module: ev.routed_module, confidence: null, language: ev.language || uiLang, entities: extractEntities(text), clarify: false });
+              }
+            });
+            if (bm.streaming) { bm.streaming = false; bm.sketchPending = false; updateRow(botRow, bm); }
           } catch (error) {
-            hideTyping();
             console.error('Message sending failed:', error);
-            toast('Could not send your message. Please check that the backend is running.');
+            botRow.remove(); msgs.delete(bm.id);
+            toast(error.status ? (error.message || t('backend')) : t('backend'), 3500);
+            if (!String(um.id).startsWith('tmp-')) { /* user message was saved */ }
+            else if (!edit) { userRow.remove(); setInput(typed); pendingImg = img; pendingVoice = voice; renderPending(); }
           } finally {
-            busy = false;
-            $('btn-send').disabled = false;
-            $('input').focus();
+            busy = false; $('btn-send').disabled = false; $('input').focus();
           }
         }
 
-
         $('btn-send').addEventListener('click', () => send());
-        $('input').addEventListener('keydown', (e) => { if (e.key === 'Enter') send(); });
+        $('input').addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
+          else if (e.key === 'Escape') cancelEdit();
+        });
         function updateCounter() { const n = $('input').value.length; $('counter').textContent = n > 380 ? n + ' / ' + D.MAX_CHARS : ''; $('counter').classList.toggle('warn', n > D.MAX_CHARS); }
-        $('input').addEventListener('input', updateCounter);
+        $('input').addEventListener('input', () => { autoGrow(); updateCounter(); });
 
         // ============================================================ consent (FE-1.6)
         function askConsent(scope) {
@@ -647,103 +591,193 @@
             if (host.consent && host.consent.request) return resolve(!!(await host.consent.request(scope, D.CONSENT[scope])));
             if (consent[scope]) return resolve(true);
             const txt = D.CONSENT[scope][uiLang === 'ur' ? 'ur' : 'en'];
-            $('layer').innerHTML = `<div class="overlay"><div class="sheet" dir="${uiLang === 'ur' ? 'rtl' : 'ltr'}"><h3>${esc(t(scope === 'voice' ? 'consentV' : 'consentI'))}</h3><p class="${uiLang === 'ur' ? 'urdu' : ''}">${esc(txt)}</p><button class="btn primary" data-r="c-ok">${esc(t('allow'))}</button><button class="btn ghost" data-r="c-no">${esc(t('notNow'))}</button></div></div>`;
-            $('c-ok').onclick = () => { consent[scope] = true; store.set(kConsent(), consent); $('layer').innerHTML = ''; resolve(true); };
-            $('c-no').onclick = () => { $('layer').innerHTML = ''; resolve(false); };
+            openLayer(`<div class="overlay"><div class="sheet" dir="${uiLang === 'ur' ? 'rtl' : 'ltr'}"><h3>${esc(t(scope === 'voice' ? 'consentV' : 'consentI'))}</h3><p class="${uiLang === 'ur' ? 'urdu' : ''}">${esc(txt)}</p><button class="btn primary" data-r="c-ok">${esc(t('allow'))}</button><button class="btn ghost" data-r="c-no">${esc(t('notNow'))}</button></div></div>`);
+            $('c-ok').onclick = () => { consent[scope] = true; store.set(kConsent(), consent); closeLayer(); resolve(true); };
+            $('c-no').onclick = () => { closeLayer(); resolve(false); };
           });
         }
-        // ============================================================ photo input (FE-4.7)
+
+        // ============================================================ photo input (FE-4.7): camera or gallery, sent with the text
         function renderPending() {
           const p = $('pending');
-          if (!pendingImg) { p.style.display = 'none'; p.innerHTML = ''; return; }
-          p.style.display = 'flex'; p.innerHTML = `<img src="${pendingImg}" alt=""><span>${esc(t('photoNote'))}</span><button data-r="p-x">✕</button>`;
-          $('p-x').onclick = () => { pendingImg = null; renderPending(); };
+          if (!pendingImg && !pendingVoice) { p.style.display = 'none'; p.innerHTML = ''; return; }
+          const note = pendingVoice ? '🎙 “' + pendingVoice.text + '”' : t('photoNote');
+          p.style.display = 'flex';
+          p.innerHTML = (pendingImg ? `<img src="${pendingImg}" alt="">` : '') +
+            `<span dir="auto" class="${isUrdu(note) ? 'urdu' : ''}">${esc(note)}</span>` +
+            (pendingVoice ? `<button data-r="p-v" title="${esc(t('removeVoice'))}">🎙✕</button>` : '') +
+            (pendingImg ? `<button data-r="p-x" title="${esc(t('removePhoto'))}">✕</button>` : '');
+          if (pendingVoice) $('p-v').onclick = () => { pendingVoice = null; renderPending(); };
+          if (pendingImg) $('p-x').onclick = () => { pendingImg = null; renderPending(); };
         }
+        // Downscale large photos in the browser so uploads are fast (max 1280 px, JPEG)
+        function shrinkImage(src, cb) {
+          const im = new Image();
+          im.onload = () => {
+            const s = Math.min(1, 1280 / Math.max(im.width, im.height));
+            const c = document.createElement('canvas'); c.width = Math.round(im.width * s); c.height = Math.round(im.height * s);
+            c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+            cb(c.toDataURL('image/jpeg', 0.88));
+          };
+          im.onerror = () => toast('Unsupported image.');
+          im.src = src;
+        }
+        function setPending(dataUrl) {
+          if (editingMessage) cancelEdit();
+          pendingImg = dataUrl; renderPending(); $('input').focus();
+        }
+
         $('btn-plus').addEventListener('click', async () => {
+          if (busy) return;
           if (!(await askConsent('image'))) return;
-          $('layer').innerHTML = `<div class="overlay" data-r="ov"><div class="sheet" dir="${uiLang === 'ur' ? 'rtl' : 'ltr'}"><h3>${esc(t('attach'))}</h3>
-      <div class="opt" data-r="o-cam"><div class="ic">📷</div>${esc(t('camera'))}</div><div class="opt" data-r="o-file"><div class="ic">🖼</div>${esc(t('gallery'))}</div><button class="btn ghost" data-r="o-x">${esc(t('cancel'))}</button></div></div>`;
-          $('o-x').onclick = () => ($('layer').innerHTML = ''); $('ov').onclick = (e) => { if (e.target.dataset.r === 'ov') $('layer').innerHTML = ''; };
+          openLayer(`<div class="overlay" data-r="ov"><div class="sheet" dir="${uiLang === 'ur' ? 'rtl' : 'ltr'}"><h3>${esc(t('attach'))}</h3>
+            <div class="opt" data-r="o-cam"><div class="ic">📷</div>${esc(t('camera'))}</div><div class="opt" data-r="o-file"><div class="ic">🖼</div>${esc(t('gallery'))}</div><div class="opt" data-r="o-voice"><div class="ic">🎙</div>${esc(t('voiceNote'))}</div><button class="btn ghost" data-r="o-x">${esc(t('cancel'))}</button></div></div>`);
+          $('o-x').onclick = closeLayer;
+          $('ov').onclick = (e) => { if (e.target.dataset.r === 'ov') closeLayer(); };
           $('o-file').onclick = () => {
-            $('layer').innerHTML = ''; const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/jpeg,image/png';
-            f.onchange = () => { const file = f.files[0]; if (!file) return; if (file.size > 10 * 1024 * 1024) { toast('Photo must not exceed 10 MB.'); return; } const rd = new FileReader(); rd.onload = (ev) => { pendingImg = ev.target.result; renderPending(); $('input').focus(); }; rd.readAsDataURL(file); }; f.click();
+            closeLayer();
+            const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/jpeg,image/png,image/webp';
+            f.onchange = () => {
+              const file = f.files[0]; if (!file) return;
+              if (file.size > 10 * 1024 * 1024) { toast('Photo must not exceed 10 MB.'); return; }
+              const rd = new FileReader(); rd.onload = (ev) => shrinkImage(ev.target.result, setPending); rd.readAsDataURL(file);
+            };
+            f.click();
           };
           $('o-cam').onclick = openCamera;
+          $('o-voice').onclick = async () => {
+            closeLayer();
+            if (!(await askConsent('voice'))) return;
+            if (navigator.mediaDevices && window.MediaRecorder) startRecording(true); else toast(t('noVoice'));
+          };
         });
 
-        let camStream = null;
-
+        let camStream = null, camFacing = 'user';
         async function openCamera() {
-          $('layer').innerHTML = `<div class="overlay"><div class="sheet"><h3>${esc(t('camera'))}</h3><video data-r="cam" autoplay playsinline muted></video><p data-r="cam-err"></p><button class="btn primary" data-r="cam-ok" disabled>${esc(t('capture'))}</button><button class="btn ghost" data-r="cam-x">${esc(t('cancel'))}</button></div></div>`;
+          openLayer(`<div class="overlay"><div class="sheet"><h3>${esc(t('camera'))}</h3><video data-r="cam" autoplay playsinline muted></video><p data-r="cam-err"></p><button class="btn primary" data-r="cam-ok" disabled>${esc(t('capture'))}</button><button class="btn ghost" data-r="cam-flip">⟲</button><button class="btn ghost" data-r="cam-x">${esc(t('cancel'))}</button></div></div>`);
           const stop = () => { if (camStream) { camStream.getTracks().forEach((x) => x.stop()); camStream = null; } };
-          $('cam-x').onclick = () => { stop(); $('layer').innerHTML = ''; };
-          try { camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } }); $('cam').srcObject = camStream; $('cam-ok').disabled = false; }
-          catch (e) { $('cam-err').textContent = 'Camera unavailable here (' + (e.name || 'error') + '). Open this file in its own browser tab, or choose from gallery.'; }
+          const start = async () => {
+            stop();
+            try {
+              camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: camFacing, width: { ideal: 1280 }, height: { ideal: 1280 } } });
+              $('cam').srcObject = camStream; $('cam-ok').disabled = false; $('cam-err').textContent = '';
+            } catch (e) { $('cam-err').textContent = 'Camera unavailable (' + (e.name || 'error') + '). Open the page via http://127.0.0.1 or localhost, or choose from gallery.'; }
+          };
+          $('cam-x').onclick = () => { stop(); closeLayer(); };
+          $('cam-flip').onclick = () => { camFacing = camFacing === 'user' ? 'environment' : 'user'; start(); };
+          await start();
           $('cam-ok').onclick = () => {
-            const v = $('cam'), c = document.createElement('canvas'); c.width = v.videoWidth || 480; c.height = v.videoHeight || 640; c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
-            pendingImg = c.toDataURL('image/jpeg', 0.9); stop(); $('layer').innerHTML = ''; renderPending(); $('input').focus();
+            const v = $('cam'), c = document.createElement('canvas'); c.width = v.videoWidth || 720; c.height = v.videoHeight || 960;
+            c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+            const shot = c.toDataURL('image/jpeg', 0.9); stop(); closeLayer(); shrinkImage(shot, setPending);
           };
         }
 
-        // ============================================================ voice input (FE-4.2) — Web Speech API in the demo, Whisper in production
-        const SR = window.SpeechRecognition || window.webkitSpeechRecognition; let rec = null, listening = false, voiceTimer = null;
+        // ============================================================ voice input (FE-4.2): free local Whisper on the backend
+        // Records with MediaRecorder, uploads to /transcribe (Urdu + English), then sends the text.
+        // Falls back to the browser's speech recognition only if the backend has no Whisper installed.
+        let mediaRec = null, recStream = null, recChunks = [], recTimer = null, recording = false, transcribing = false, recAttach = false;
+        const SR = window.SpeechRecognition || window.webkitSpeechRecognition; let rec = null, listening = false;
 
-        function stopVoice() { if (rec && listening) { try { rec.stop(); } catch (e) { } } clearTimeout(voiceTimer); listening = false; $('btn-mic').classList.remove('rec'); }
-        $('btn-mic').addEventListener('click', async () => {
-          if (listening) { stopVoice(); return; }
-          if (!(await askConsent('voice'))) return;
-          if (!SR) { toast(t('noVoice')); return; }
+        function micUI(on) { $('btn-mic').classList.toggle('rec', on); }
+        function stopVoice() {
+          clearTimeout(recTimer);
+          if (mediaRec && recording) { try { mediaRec.stop(); } catch (e) { } }
+          if (rec && listening) { try { rec.stop(); } catch (e) { } }
+          recording = false; listening = false; micUI(false);
+        }
+        async function startRecording(attach) {
+          recAttach = !!attach || !!pendingImg;     // with a photo waiting, the voice note is attached to it
+          try {
+            recStream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+          } catch (e) {
+            console.error('Microphone error:', e);
+            toast(e.name === 'NotFoundError' ? t('noMic') : t('micBlocked'), 4000); return;
+          }
+          const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4']
+            .find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
+          mediaRec = new MediaRecorder(recStream, mime ? { mimeType: mime } : undefined);
+          recChunks = [];
+          mediaRec.ondataavailable = (e) => { if (e.data && e.data.size) recChunks.push(e.data); };
+          mediaRec.onstop = onRecordingStop;
+          mediaRec.start();
+          recording = true; micUI(true); toast(t('listening'), 3000);
+          recTimer = setTimeout(stopVoice, D.MAX_VOICE * 1000);
+        }
+        async function onRecordingStop() {
+          if (recStream) { recStream.getTracks().forEach((x) => x.stop()); recStream = null; }
+          const type = (mediaRec && mediaRec.mimeType) || 'audio/webm';
+          const blob = new Blob(recChunks, { type });
+          if (blob.size < 2000) { toast(t('tooShort')); return; }
+          const ext = type.includes('mp4') ? 'm4a' : type.includes('ogg') ? 'ogg' : 'webm';
+          const fd = new FormData();
+          fd.append('audio', blob, 'voice.' + ext); fd.append('language', uiLang); fd.append('user_id', userId);
+          transcribing = true; $('btn-mic').disabled = true; $('btn-mic').style.opacity = '.5';
+          toast(t('transcribing'), 600000);
+          try {
+            const r = await apiFetch('/transcribe', { method: 'POST', body: fd });
+            const old = root.querySelector('.toast'); if (old) old.remove();
+            const said = (r.text || '').trim();
+            if (!said) toast(t('noSpeech'));
+            else if (recAttach) { pendingVoice = { text: said }; renderPending(); toast(t('voiceAttached'), 3000); $('input').focus(); }
+            else await send(undefined, { voice: true, voiceText: said });
+          } catch (e) {
+            console.error('Transcription failed:', e);
+            toast(e.status ? e.message : t('backend'), 6000);
+          } finally { transcribing = false; $('btn-mic').disabled = false; $('btn-mic').style.opacity = ''; }
+        }
+        function browserVoice() {
           rec = new SR(); rec.lang = uiLang === 'ur' ? 'ur-PK' : 'en-US'; rec.interimResults = false; rec.continuous = false;
-          rec.onresult = (e) => { send(e.results[0][0].transcript, { voice: true }); };
-          rec.onerror = (e) => { toast('Voice: ' + e.error); }; rec.onend = () => { listening = false; $('btn-mic').classList.remove('rec'); clearTimeout(voiceTimer); };
-          try { rec.start(); listening = true; $('btn-mic').classList.add('rec'); toast(t('listening')); voiceTimer = setTimeout(stopVoice, D.MAX_VOICE * 1000); } catch (e) { toast('Mic blocked in this preview.'); }
+          rec.onresult = (e) => send(e.results[0][0].transcript, { voice: true });
+          rec.onerror = (e) => toast('Voice: ' + e.error);
+          rec.onend = () => { listening = false; micUI(false); };
+          try { rec.start(); listening = true; micUI(true); toast(t('listening')); recTimer = setTimeout(stopVoice, D.MAX_VOICE * 1000); } catch (e) { toast(t('micBlocked')); }
+        }
+        $('btn-mic').addEventListener('click', async () => {
+          if (recording || listening) { stopVoice(); return; }
+          if (transcribing || busy) return;
+          if (!(await askConsent('voice'))) return;
+          if (navigator.mediaDevices && window.MediaRecorder) startRecording(false);
+          else if (SR) browserVoice();
+          else toast(t('noVoice'));
         });
 
         // ============================================================ controls
-        $('seg-lang').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { uiLang = b.dataset.v; $('seg-lang').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); setLanguage(b.dataset.v); }));
-        function setLanguage(l) { uiLang = l === 'ur' ? 'ur' : 'en'; $('seg-lang').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x.dataset.v === uiLang)); applyLang(); renderChips(quickActions(ctx.lastIntent, uiLang)); if (host.onLanguageChange) host.onLanguageChange(uiLang); }
+        $('seg-lang').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => setLanguage(b.dataset.v)));
+        function setLanguage(l) {
+          uiLang = l === 'ur' ? 'ur' : 'en';
+          $('seg-lang').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x.dataset.v === uiLang));
+          applyLang();
+          if (activeId === null && $('chat').children.length <= 1 && !busy) startDraft();
+          const lastBot = Array.from(msgs.values()).filter((m) => m.role === 'bot').pop();
+          renderChips(quickActions(lastBot ? lastBot.intent : null, chipLang()));
+          if (host.onLanguageChange) host.onLanguageChange(uiLang);
+        }
         $('btn-history').addEventListener('click', showHistory);
 
         async function init() {
-          consent = store.get(kConsent()) || {
-            voice: false,
-            image: false
-          };
-
-          applyLang();
-
+          consent = store.get(kConsent()) || { voice: false, image: false };
+          setLanguage(uiLang);
+          startDraft();
           try {
-            const data = await apiFetch(
-              `/threads/${encodeURIComponent(userId)}`
-            );
-
-            threads = data.map((th) => ({
-              id: th.id,
-              title: th.title,
-              createdAt: Date.parse(th.created_at),
-              updatedAt: Date.parse(th.updated_at)
-            }));
-
-            if (!threads.length) {
-              await newThread();
-            } else {
-              threads.sort((a, b) => b.updatedAt - a.updatedAt);
-              await openThread(threads[0].id);
-            }
-
+            const data = await apiFetch(`/threads/${encodeURIComponent(userId)}`);
+            threads = data.map((th) => ({ id: th.id, title: th.title, createdAt: Date.parse(th.createdAt), updatedAt: Date.parse(th.updatedAt) }));
+            // the fresh draft chat is already on screen (startDraft above); typing is never cleared here
           } catch (error) {
             console.error('Could not load conversations:', error);
-            toast('Cannot connect to the backend. Please check that FastAPI is running.');
+            toast(t('backend'), 5000);
           }
         }
 
         init();
         return {
-          setLanguage, newChat: newThread, withdrawConsent: (scope) => { consent[scope] = false; store.set(kConsent(), consent); if (scope === 'voice') stopVoice(); if (scope === 'image') { pendingImg = null; renderPending(); } },
-          sendText: (txt) => send(txt), destroy: () => { stopVoice(); container.innerHTML = ''; }
+          setLanguage, newChat: newThread,
+          withdrawConsent: (scope) => { consent[scope] = false; store.set(kConsent(), consent); if (scope === 'voice') { stopVoice(); pendingVoice = null; renderPending(); } if (scope === 'image') { pendingImg = null; renderPending(); } toast(t('withdrawn')); },
+          sendText: (txt) => send(txt),
+          destroy: () => { stopVoice(); if (camStream) camStream.getTracks().forEach((x) => x.stop()); container.innerHTML = ''; }
         };
       }
 
       function mount(container, host) { return mountImpl(container, host); }
-      global.FitCheckModule4 = { mount, version: '1.0.0' };
+      global.FitCheckModule4 = { mount, version: '2.0.0' };
     })(window);

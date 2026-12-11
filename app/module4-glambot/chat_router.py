@@ -1,105 +1,84 @@
 """
-Module 4 — Glam Bot FastAPI router.
-Mount this into the shared app with: app.include_router(chat_router)
-Every route lives under /api/chat — no other module should register routes
-under that prefix, so there's no path collision risk with teammates' routers.
+Module 4 — Glam Bot FastAPI router.  Mount with: app.include_router(chat_router)
+Every route lives under /api/chat.
 
-Conversations are grouped into threads (like ChatGPT's chat history): each
-user can have many saved threads, switch between them, and start a new one
-without losing older conversations.
+Conversations are threads (like ChatGPT history). Editing a message creates a new branch
+(version) of the thread, so earlier versions are never lost.
+
+Endpoints
+  GET    /threads/{user_id}                       list saved chats
+  POST   /threads                                 new chat
+  DELETE /threads/{user_id}/{thread_id}           delete a chat
+  GET    /history/{user_id}/{thread_id}           messages of the active version
+  POST   /message/stream     (text, image?)       send + stream the reply (NDJSON)
+  POST   /edit/stream        (message_id, new_text) edit a prompt + stream the new reply
+  POST   /transcribe         (audio)              free local Whisper speech-to-text (Urdu/English)
+  POST   /message, /edit                          same as above, non-streaming JSON
+  GET    /versions/{user_id}/{thread_id}, POST /versions/switch
 """
 
+import base64
+import io
+import json
 import os
+import tempfile
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Depends, UploadFile, File, Form, HTTPException
-from sqlalchemy import create_engine, select, delete, text
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import StreamingResponse
+from sqlalchemy import create_engine, select, delete, exists, text as sql_text
 from sqlalchemy.orm import sessionmaker
 
-from chat_models import ChatMessage, ChatThread , ChatBranch
+from chat_models import Base, ChatMessage, ChatThread, ChatBranch
 import intent_router_llm
+import voice_service
 
-# --- shared pieces the whole team uses — import, don't redefine ---
-# from auth import get_current_user   # verifies the Firebase ID token, returns uid
-# Using a placeholder here so this file runs standalone for testing;
-# swap in the real shared dependency when merging into the team backend.
+
+# Placeholder auth so this file runs standalone; swap in the team's shared Firebase dependency when merging.
 def get_current_user(user_id: str = Form(...)) -> str:
     return user_id
 
+
 router = APIRouter(prefix="/api/chat", tags=["glam_bot"])
 
-# Neon connection string comes from a shared .env — same variable name
-# everyone's router should use, so nobody accidentally points at a different DB.
-engine = create_engine(os.environ["DATABASE_URL"])
+engine = create_engine(os.environ["DATABASE_URL"], pool_pre_ping=True, pool_recycle=280)
 SessionLocal = sessionmaker(bind=engine)
 
+MEDIA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "media")
+UPLOAD_DIR = os.path.join(MEDIA_DIR, "uploads")
+os.makedirs(UPLOAD_DIR, exist_ok=True)
 
+MAX_IMAGE_BYTES = 10 * 1024 * 1024
+MAX_AUDIO_BYTES = 8 * 1024 * 1024
+MAX_TEXT = 2000
 
+# ------------------------------------------------------------------ one-time schema setup / migration
+Base.metadata.create_all(engine)
 with engine.begin() as conn:
-    conn.execute(text("""
-        CREATE TABLE IF NOT EXISTS chat_branches (
-            id VARCHAR PRIMARY KEY,
-            user_id VARCHAR NOT NULL,
-            thread_id VARCHAR NOT NULL,
-            parent_branch_id VARCHAR,
-            edited_message_id VARCHAR,
-            version_number INTEGER NOT NULL DEFAULT 1,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        )
-    """))
-
-    conn.execute(text("""
-        ALTER TABLE chat_messages
-        ADD COLUMN IF NOT EXISTS branch_id VARCHAR
-    """))
-
-    conn.execute(text("""
-        ALTER TABLE chat_threads
-        ADD COLUMN IF NOT EXISTS active_branch_id VARCHAR
-    """))
-
-        # Create a default branch for older conversations
-    conn.execute(text("""
-        INSERT INTO chat_branches (
-            id, user_id, thread_id, version_number
-        )
-        SELECT
-            gen_random_uuid()::text,
-            t.user_id,
-            t.id,
-            1
+    conn.execute(sql_text("ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS branch_id VARCHAR"))
+    conn.execute(sql_text("ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS image_url VARCHAR"))
+    conn.execute(sql_text("ALTER TABLE chat_threads ADD COLUMN IF NOT EXISTS active_branch_id VARCHAR"))
+    # Older conversations: give each a default branch and link its messages to it
+    conn.execute(sql_text("""
+        INSERT INTO chat_branches (id, user_id, thread_id, version_number, created_at)
+        SELECT gen_random_uuid()::text, t.user_id, t.id, 1, CURRENT_TIMESTAMP
         FROM chat_threads t
-        WHERE NOT EXISTS (
-            SELECT 1
-            FROM chat_branches b
-            WHERE b.thread_id = t.id
-        )
+        WHERE NOT EXISTS (SELECT 1 FROM chat_branches b WHERE b.thread_id = t.id)
     """))
-
-    # Set the first branch as active for older conversations
-    conn.execute(text("""
-        UPDATE chat_threads t
-        SET active_branch_id = (
-            SELECT b.id
-            FROM chat_branches b
-            WHERE b.thread_id = t.id
-            ORDER BY b.created_at ASC
-            LIMIT 1
-        )
+    conn.execute(sql_text("""
+        UPDATE chat_threads t SET active_branch_id = (
+            SELECT b.id FROM chat_branches b WHERE b.thread_id = t.id ORDER BY b.created_at ASC LIMIT 1)
         WHERE t.active_branch_id IS NULL
     """))
-
-    # Link existing messages to their conversation's active branch
-    conn.execute(text("""
-        UPDATE chat_messages m
-        SET branch_id = t.active_branch_id
+    conn.execute(sql_text("""
+        UPDATE chat_messages m SET branch_id = t.active_branch_id
         FROM chat_threads t
-        WHERE m.thread_id = t.id
-          AND m.branch_id IS NULL
-          AND t.active_branch_id IS NOT NULL
+        WHERE m.thread_id = t.id AND m.branch_id IS NULL AND t.active_branch_id IS NOT NULL
     """))
+
 
 def get_db():
     db = SessionLocal()
@@ -112,487 +91,377 @@ def get_db():
 GREETING = "Hi, I'm Glam Bot! Ask me about outfits, sketches, tailors, hijab styling, or your budget."
 
 
-def build_context(db, user_id: str, thread_id: str, branch_id: str = None) -> dict:
-    query = select(ChatMessage).where(
-        ChatMessage.user_id == user_id,
-        ChatMessage.thread_id == thread_id
-    )
-
-    if branch_id:
-        query = query.where(ChatMessage.branch_id == branch_id)
-
-    recent = db.execute(
-        query.order_by(ChatMessage.created_at.desc()).limit(5)
-    ).scalars().all()
-
-    context = {
-        "last_intent": None,
-        "last_garment": None,
-        "last_color": None,
-        "last_fabric": None
-    }
-
-    for message in reversed(recent):
-        if message.intent:
-            context["last_intent"] = message.intent
-
-    return context
-
-
-
-@router.get("/threads/{user_id}")
-async def list_threads(user_id: str, db=Depends(get_db)):
-    """Returns every saved conversation for this user, most recently active first —
-    this is what populates the 'New Chat' / conversation-picker UI."""
-    threads = db.execute(
-        select(ChatThread).where(ChatThread.user_id == user_id)
-        .order_by(ChatThread.updated_at.desc())
-    ).scalars().all()
-    return [
-        {
-            "id": t.id,
-            "title": t.title,
-            "createdAt": t.created_at.isoformat(),
-            "updatedAt": t.updated_at.isoformat()
-        }
-        for t in threads
-    ]
-
-@router.delete("/threads/{user_id}/{thread_id}")
-async def delete_thread(user_id: str, thread_id: str, db=Depends(get_db)):
-    thread = db.execute(
-        select(ChatThread).where(
-            ChatThread.id == thread_id,
-            ChatThread.user_id == user_id
-        )
-    ).scalar_one_or_none()
-
+# ------------------------------------------------------------------ helpers
+def _get_thread(db, user_id, thread_id):
+    thread = db.execute(select(ChatThread).where(ChatThread.id == thread_id,
+                                                 ChatThread.user_id == user_id)).scalar_one_or_none()
     if not thread:
         raise HTTPException(status_code=404, detail="Conversation not found")
+    if not thread.active_branch_id:
+        raise HTTPException(status_code=400, detail="No active conversation version")
+    return thread
 
-    # Delete messages belonging to this user's conversation first
-    db.execute(
-        delete(ChatMessage).where(
-            ChatMessage.thread_id == thread_id,
-            ChatMessage.user_id == user_id
-        )
-    )
 
-    db.delete(thread)
-    db.commit()
+def _branch_rows(db, user_id, thread_id, branch_id, limit=200):
+    return db.execute(
+        select(ChatMessage).where(ChatMessage.user_id == user_id, ChatMessage.thread_id == thread_id,
+                                  ChatMessage.branch_id == branch_id)
+        .order_by(ChatMessage.created_at.asc()).limit(limit)
+    ).scalars().all()
 
-    return {"message": "Conversation deleted successfully", "id": thread_id}
+
+def _llm_history(rows):
+    """Conversation for the LLM (oldest first) + whether the last bot reply was a sketch."""
+    hist, last_sketch = [], False
+    for r in rows:
+        if r.role == "bot" and r.intent == "greeting":
+            continue
+        content = r.content or ""
+        if r.role == "user" and r.image_url:
+            content = "[sent a photo] " + content
+        if r.role == "bot" and r.image_url:
+            content = "[showed a design sketch] " + content
+        hist.append({"role": "assistant" if r.role == "bot" else "user", "content": content})
+        if r.role == "bot":
+            last_sketch = bool(r.image_url) and r.intent == "sketch"
+    return hist[-12:], last_sketch
+
+
+async def _save_upload(image: Optional[UploadFile]):
+    """Resizes the photo to max 1280 px JPEG, saves it, returns (url_path, base64_for_llm)."""
+    if image is None or not image.filename:
+        return None, None
+    raw = await image.read()
+    if not raw:
+        return None, None
+    if len(raw) > MAX_IMAGE_BYTES:
+        raise HTTPException(status_code=413, detail="Photo must not exceed 10 MB")
+    try:
+        from PIL import Image, ImageOps
+        img = ImageOps.exif_transpose(Image.open(io.BytesIO(raw))).convert("RGB")
+        img.thumbnail((1280, 1280))
+        buf = io.BytesIO()
+        img.save(buf, "JPEG", quality=85)
+        data = buf.getvalue()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Unsupported image file")
+    name = f"{uuid.uuid4().hex}.jpg"
+    with open(os.path.join(UPLOAD_DIR, name), "wb") as f:
+        f.write(data)
+    return f"/media/uploads/{name}", base64.b64encode(data).decode()
+
+
+def _b64_from_url(url):
+    if not url or not url.startswith("/media/"):
+        return None
+    path = os.path.join(MEDIA_DIR, url[len("/media/"):].replace("/", os.sep))
+    try:
+        with open(path, "rb") as f:
+            return base64.b64encode(f.read()).decode()
+    except OSError:
+        return None
+
+
+def _ndjson(obj):
+    return json.dumps(obj, ensure_ascii=False) + "\n"
+
+
+def _save_bot(user_id, thread_id, branch_id, final):
+    """Saves the bot reply with its own DB session and returns the 'done' event (or None)."""
+    db = SessionLocal()
+    try:
+        bot = ChatMessage(user_id=user_id, thread_id=thread_id, branch_id=branch_id, role="bot",
+                          content=final.get("reply") or "…", intent=final.get("intent"),
+                          routed_module=final.get("module"), engine="llm_powered",
+                          image_url=final.get("image_url"))
+        db.add(bot)
+        thread = db.get(ChatThread, thread_id)
+        if thread:
+            thread.updated_at = datetime.utcnow()
+        db.commit()
+        return {"type": "done", "bot_message_id": str(bot.id), "reply": bot.content,
+                "intent": final.get("intent"), "routed_module": final.get("module"),
+                "image_url": final.get("image_url"), "language": final.get("language"),
+                "title": thread.title if thread else None, "branch_id": branch_id}
+    except Exception as exc:
+        db.rollback()
+        print("[glambot] could not save bot reply:", exc)
+        return None
+    finally:
+        db.close()
+
+
+def _reply_events(*, user_id, thread_id, branch_id, text, image_b64, ui_lang, history, last_sketch, first_event):
+    """Streams the bot reply as NDJSON lines, then saves it."""
+    yield _ndjson(first_event)
+    final, partial = None, ""
+    try:
+        for ev in intent_router_llm.respond_stream(text, history, image_b64, ui_lang, last_sketch):
+            if ev["type"] == "final":
+                final = ev
+                continue
+            if ev["type"] == "token":
+                partial += ev["text"]
+            yield _ndjson(ev)
+    except GeneratorExit:                     # browser closed / navigated away: keep what was written
+        _save_bot(user_id, thread_id, branch_id,
+                  final or {"reply": partial.strip(), "intent": "general"})
+        raise
+    except Exception as exc:
+        print("[glambot] reply error:", exc)
+        yield _ndjson({"type": "error", "message": "Something went wrong while generating the reply."})
+    done = _save_bot(user_id, thread_id, branch_id, final or {"reply": partial.strip(), "intent": "general"})
+    if done:
+        yield _ndjson(done)
+
+
+def _streaming(gen):
+    return StreamingResponse(gen, media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+def _collect(gen):
+    """Turns the event stream into one JSON object (for the non-streaming endpoints)."""
+    out = {"reply": ""}
+    for line in gen:
+        ev = json.loads(line)
+        if ev["type"] == "meta":
+            out.update({k: v for k, v in ev.items() if k != "type"})
+        elif ev["type"] == "done":
+            out.update({k: v for k, v in ev.items() if k != "type"})
+    out["engine"] = "llm_powered"
+    return out
+
+
+# ------------------------------------------------------------------ threads
+@router.get("/threads/{user_id}")
+async def list_threads(user_id: str, db=Depends(get_db)):
+    """Saved chats, newest first. Chats where the user never wrote anything are hidden,
+    and ones older than 10 minutes are deleted (they were opened but never used)."""
+    has_user_msg = exists().where(ChatMessage.thread_id == ChatThread.id, ChatMessage.role == "user")
+    empty = db.execute(select(ChatThread.id).where(
+        ChatThread.user_id == user_id, ~has_user_msg,
+        ChatThread.created_at < datetime.utcnow() - timedelta(minutes=10))).scalars().all()
+    if empty:
+        db.execute(delete(ChatMessage).where(ChatMessage.thread_id.in_(empty)))
+        db.execute(delete(ChatBranch).where(ChatBranch.thread_id.in_(empty)))
+        db.execute(delete(ChatThread).where(ChatThread.id.in_(empty)))
+        db.commit()
+    threads = db.execute(select(ChatThread).where(ChatThread.user_id == user_id, has_user_msg)
+                         .order_by(ChatThread.updated_at.desc())).scalars().all()
+    return [{"id": t.id, "title": t.title, "createdAt": t.created_at.isoformat(),
+             "updatedAt": t.updated_at.isoformat()} for t in threads]
 
 
 @router.post("/threads")
 async def create_thread(user_id: str = Depends(get_current_user), db=Depends(get_db)):
-    """Starts a fresh conversation and seeds it with the greeting message,
-    so the new thread isn't empty when the user opens it."""
-    thread = ChatThread(
-        id=str(uuid.uuid4()),
-        user_id=user_id,
-        title="New Chat",
-        active_branch_id=None
-    )
-    branch = ChatBranch(
-        id=str(uuid.uuid4()),
-        user_id=user_id,
-        thread_id=thread.id,
-        version_number=1
-    )
+    thread = ChatThread(id=str(uuid.uuid4()), user_id=user_id, title="New Chat")
+    branch = ChatBranch(id=str(uuid.uuid4()), user_id=user_id, thread_id=thread.id, version_number=1)
     thread.active_branch_id = branch.id
-    db.add(thread)
-    db.add(branch)
-    db.add(ChatMessage(user_id=user_id, thread_id=thread.id, branch_id=branch.id, role="bot", content=GREETING, intent="greeting"))
+    db.add_all([thread, branch,
+                ChatMessage(user_id=user_id, thread_id=thread.id, branch_id=branch.id, role="bot",
+                            content=GREETING, intent="greeting")])
     db.commit()
     return {"id": thread.id, "title": thread.title, "greeting": GREETING}
 
+
+@router.delete("/threads/{user_id}/{thread_id}")
+async def delete_thread(user_id: str, thread_id: str, db=Depends(get_db)):
+    thread = db.execute(select(ChatThread).where(ChatThread.id == thread_id,
+                                                 ChatThread.user_id == user_id)).scalar_one_or_none()
+    if not thread:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    rows = db.execute(select(ChatMessage.image_url).where(ChatMessage.thread_id == thread_id,
+                                                          ChatMessage.user_id == user_id)).all()
+    db.execute(delete(ChatMessage).where(ChatMessage.thread_id == thread_id, ChatMessage.user_id == user_id))
+    db.execute(delete(ChatBranch).where(ChatBranch.thread_id == thread_id, ChatBranch.user_id == user_id))
+    db.delete(thread)
+    db.commit()
+    for (url,) in rows:                      # remove the chat's photos and sketches from disk
+        if url and url.startswith("/media/"):
+            try:
+                os.remove(os.path.join(MEDIA_DIR, url[len("/media/"):].replace("/", os.sep)))
+            except OSError:
+                pass
+    return {"message": "Conversation deleted successfully", "id": thread_id}
+
+
+@router.get("/history/{user_id}/{thread_id}")
+async def get_history(user_id: str, thread_id: str, limit: int = 200, db=Depends(get_db)):
+    thread = _get_thread(db, user_id, thread_id)
+    rows = _branch_rows(db, user_id, thread_id, thread.active_branch_id, limit)
+    return [{"id": str(r.id), "role": r.role, "content": r.content, "intent": r.intent,
+             "module": r.routed_module, "engine": r.engine, "image_url": r.image_url,
+             "created_at": r.created_at.isoformat()} for r in rows]
+
+
+# ------------------------------------------------------------------ send a message
+async def _prepare_message(text, thread_id, language, user_id, image):
+    text = (text or "").strip()[:MAX_TEXT]
+    image_url, image_b64 = await _save_upload(image)
+    if not text and not image_url:
+        raise HTTPException(status_code=400, detail="Message is empty")
+    db = SessionLocal()
+    try:
+        thread = _get_thread(db, user_id, thread_id)
+        branch_id = thread.active_branch_id
+        history, last_sketch = _llm_history(_branch_rows(db, user_id, thread_id, branch_id))
+        um = ChatMessage(user_id=user_id, thread_id=thread_id, branch_id=branch_id, role="user",
+                         content=text, image_url=image_url)
+        db.add(um)
+        if thread.title == "New Chat":
+            thread.title = (text[:32] + ("…" if len(text) > 32 else "")) if text else "Photo"
+        thread.updated_at = datetime.utcnow()
+        db.commit()
+        meta = {"type": "meta", "user_message_id": str(um.id), "user_image_url": image_url,
+                "title": thread.title, "branch_id": branch_id}
+    finally:
+        db.close()
+    return dict(user_id=user_id, thread_id=thread_id, branch_id=branch_id, text=text, image_b64=image_b64,
+                ui_lang=language, history=history, last_sketch=last_sketch, first_event=meta)
+
+
+@router.post("/message/stream")
+async def send_message_stream(text: str = Form(""), thread_id: str = Form(...), language: str = Form("en"),
+                              user_id: str = Depends(get_current_user), image: UploadFile = File(None)):
+    args = await _prepare_message(text, thread_id, language, user_id, image)
+    return _streaming(_reply_events(**args))
+
+
 @router.post("/message")
-async def send_message(
-    text: str = Form(...),
-    thread_id: str = Form(...),
-    variant: str = Form("rule"),
-    user_id: str = Depends(get_current_user),
-    db=Depends(get_db),
-):
-    thread = db.execute(
-        select(ChatThread).where(
-            ChatThread.id == thread_id,
-            ChatThread.user_id == user_id
-        )
-    ).scalar_one_or_none()
-
-    if not thread:
-        raise HTTPException(status_code=404, detail="Conversation not found")
-
-    branch_id = thread.active_branch_id
-
-    if not branch_id:
-        raise HTTPException(
-            status_code=400,
-            detail="No active conversation version"
-        )
-
-    context = build_context(db, user_id, thread_id, branch_id)
-
-    # Save the user's message and capture its database ID
-    user_message = ChatMessage(
-        user_id=user_id,
-        thread_id=thread_id,
-        branch_id=branch_id,
-        role="user",
-        content=text
-    )
-    db.add(user_message)
-    db.flush()
-
-    user_message_id = str(user_message.id)
-
-    # Update the conversation title
-    if thread.title == "New Chat":
-        thread.title = text[:32] + ("…" if len(text) > 32 else "")
-
-    thread.updated_at = datetime.utcnow()
-
-    # Generate the bot response
-    result = intent_router_llm.process_message(text, context)
+async def send_message(text: str = Form(""), thread_id: str = Form(...), language: str = Form("en"),
+                       user_id: str = Depends(get_current_user), image: UploadFile = File(None)):
+    args = await _prepare_message(text, thread_id, language, user_id, image)
+    return await run_in_threadpool(_collect, _reply_events(**args))
 
 
-    # Save the bot response for BOTH engines
-    bot_message = ChatMessage(
-        user_id=user_id,
-        thread_id=thread_id,
-        branch_id=branch_id,
-        role="bot",
-        content=result.reply,
-        intent=result.intent,
-        routed_module=result.module,
-        engine=result.engine,
-    )
-    db.add(bot_message)
-    db.flush()
+# ------------------------------------------------------------------ edit a prompt (creates a new version)
+async def _prepare_edit(message_id, new_text, thread_id, language, user_id):
+    new_text = (new_text or "").strip()[:MAX_TEXT]
+    try:
+        msg_uuid = uuid.UUID(message_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid message id")
+    db = SessionLocal()
+    try:
+        thread = _get_thread(db, user_id, thread_id)
+        old_branch = thread.active_branch_id
+        original = db.execute(select(ChatMessage).where(
+            ChatMessage.id == msg_uuid, ChatMessage.thread_id == thread_id, ChatMessage.user_id == user_id,
+            ChatMessage.branch_id == old_branch, ChatMessage.role == "user")).scalar_one_or_none()
+        if not original:
+            raise HTTPException(status_code=404, detail="Original prompt not found")
+        if not new_text and not original.image_url:
+            raise HTTPException(status_code=400, detail="Edited message cannot be empty")
 
-    bot_message_id = str(bot_message.id)
+        versions = db.execute(select(ChatBranch).where(ChatBranch.thread_id == thread_id)).scalars().all()
+        new_branch = ChatBranch(id=str(uuid.uuid4()), user_id=user_id, thread_id=thread_id,
+                                parent_branch_id=old_branch, edited_message_id=message_id,
+                                version_number=max((b.version_number for b in versions), default=1) + 1)
+        db.add(new_branch)
 
-    db.commit()
+        earlier = db.execute(select(ChatMessage).where(
+            ChatMessage.thread_id == thread_id, ChatMessage.user_id == user_id,
+            ChatMessage.branch_id == old_branch, ChatMessage.created_at < original.created_at)
+            .order_by(ChatMessage.created_at.asc())).scalars().all()
+        for m in earlier:
+            db.add(ChatMessage(user_id=user_id, thread_id=thread_id, branch_id=new_branch.id, role=m.role,
+                               content=m.content, intent=m.intent, routed_module=m.routed_module,
+                               engine=m.engine, image_url=m.image_url, created_at=m.created_at))
+        edited = ChatMessage(user_id=user_id, thread_id=thread_id, branch_id=new_branch.id, role="user",
+                             content=new_text, image_url=original.image_url)   # keep the photo if there was one
+        db.add(edited)
+        history, last_sketch = _llm_history(earlier)
+        thread.active_branch_id = new_branch.id
+        thread.updated_at = datetime.utcnow()
+        db.commit()
 
-    return {
-        "user_message_id": user_message_id,
-        "bot_message_id": bot_message_id,
-        "reply": result.reply,
-        "intent": result.intent,
-        "routed_module": result.module,
-        "engine": result.engine,
-    }
+        meta = {"type": "meta", "user_message_id": str(edited.id), "user_image_url": original.image_url,
+                "branch_id": new_branch.id, "version_number": new_branch.version_number,
+                "edited_message_id": str(edited.id), "title": thread.title}
+        image_b64 = _b64_from_url(original.image_url)
+    finally:
+        db.close()
+    return dict(user_id=user_id, thread_id=thread_id, branch_id=meta["branch_id"], text=new_text,
+                image_b64=image_b64, ui_lang=language, history=history, last_sketch=last_sketch, first_event=meta)
 
-@router.get("/versions/{user_id}/{thread_id}")
-async def get_versions(
-    user_id: str,
-    thread_id: str,
-    db=Depends(get_db)
-):
-    thread = db.execute(
-        select(ChatThread).where(
-            ChatThread.id == thread_id,
-            ChatThread.user_id == user_id
-        )
-    ).scalar_one_or_none()
 
-    if not thread:
-        raise HTTPException(status_code=404, detail="Conversation not found")
-
-    branches = db.execute(
-        select(ChatBranch).where(
-            ChatBranch.thread_id == thread_id,
-            ChatBranch.user_id == user_id
-        ).order_by(ChatBranch.version_number.asc())
-    ).scalars().all()
-
-    return {
-        "active_branch_id": thread.active_branch_id,
-        "versions": [
-            {
-                "id": branch.id,
-                "version_number": branch.version_number,
-                "edited_message_id": branch.edited_message_id,
-                "parent_branch_id": branch.parent_branch_id,
-                "created_at": branch.created_at.isoformat()
-            }
-            for branch in branches
-        ]
-    }
-
-@router.post("/versions/switch")
-async def switch_version(
-    thread_id: str = Form(...),
-    branch_id: str = Form(...),
-    user_id: str = Depends(get_current_user),
-    db=Depends(get_db)
-):
-    thread = db.execute(
-        select(ChatThread).where(
-            ChatThread.id == thread_id,
-            ChatThread.user_id == user_id
-        )
-    ).scalar_one_or_none()
-
-    if not thread:
-        raise HTTPException(status_code=404, detail="Conversation not found")
-
-    branch = db.execute(
-        select(ChatBranch).where(
-            ChatBranch.id == branch_id,
-            ChatBranch.thread_id == thread_id,
-            ChatBranch.user_id == user_id
-        )
-    ).scalar_one_or_none()
-
-    if not branch:
-        raise HTTPException(status_code=404, detail="Version not found")
-
-    thread.active_branch_id = branch.id
-    thread.updated_at = datetime.utcnow()
-    db.commit()
-
-    return {
-        "message": "Version switched successfully",
-        "active_branch_id": branch.id,
-        "version_number": branch.version_number
-    }
-
-@router.post("/voice")
-async def send_voice(
-    thread_id: str = Form(...),
-    variant: str = Form("rule"),
-    user_id: str = Depends(get_current_user),
-    audio: UploadFile = File(...),
-    db=Depends(get_db),
-):
-    """Transcribe uploaded audio using OpenAI, then reuse the text pipeline."""
-
-    import os
-    from openai import OpenAI
-
-    api_key = os.getenv("OPENAI_API_KEY")
-
-    if not api_key or api_key == "your-openai-key":
-        raise HTTPException(
-            status_code=500,
-            detail="A valid OPENAI_API_KEY is required in the .env file."
-        )
-
-    client = OpenAI(api_key=api_key)
-
-    audio_bytes = await audio.read()
-
-    import io
-    audio_file = io.BytesIO(audio_bytes)
-    audio_file.name = audio.filename or "recording.ogg"
-
-    transcription = client.audio.transcriptions.create(
-        model="gpt-4o-mini-transcribe",
-        file=audio_file,
-    )
-
-    text = transcription.text
-
-    context = build_context(db, user_id, thread_id)
-
-    db.add(ChatMessage(
-        user_id=user_id,
-        thread_id=thread_id,
-        role="user",
-        content=text
-    ))
-    db.commit()
-
-    result = (
-        intent_router_llm if variant == "llm"
-        else intent_router_rulebased
-    ).process_message(text, context)
-
-    db.add(ChatMessage(
-        user_id=user_id,
-        thread_id=thread_id,
-        role="bot",
-        content=result.reply,
-        intent=result.intent,
-        routed_module=result.module,
-        engine=result.engine,
-    ))
-    db.commit()
-
-    return {
-        "transcribed_text": text,
-        "reply": result.reply,
-        "intent": result.intent,
-        "routed_module": result.module
-    }
+@router.post("/edit/stream")
+async def edit_message_stream(message_id: str = Form(...), new_text: str = Form(""), thread_id: str = Form(...),
+                              language: str = Form("en"), user_id: str = Depends(get_current_user)):
+    args = await _prepare_edit(message_id, new_text, thread_id, language, user_id)
+    return _streaming(_reply_events(**args))
 
 
 @router.post("/edit")
-async def edit_message(
-    message_id: str = Form(...),
-    new_text: str = Form(...),
-    thread_id: str = Form(...),
-    user_id: str = Depends(get_current_user),
-    db=Depends(get_db),
-):
-    thread = db.execute(
-        select(ChatThread).where(
-            ChatThread.id == thread_id,
-            ChatThread.user_id == user_id
-        )
-    ).scalar_one_or_none()
+async def edit_message(message_id: str = Form(...), new_text: str = Form(""), thread_id: str = Form(...),
+                       language: str = Form("en"), user_id: str = Depends(get_current_user)):
+    args = await _prepare_edit(message_id, new_text, thread_id, language, user_id)
+    return await run_in_threadpool(_collect, _reply_events(**args))
 
-    if not thread:
-        raise HTTPException(status_code=404, detail="Conversation not found")
 
-    original = db.execute(
-        select(ChatMessage).where(
-            ChatMessage.id == message_id,
-            ChatMessage.thread_id == thread_id,
-            ChatMessage.user_id == user_id,
-            ChatMessage.branch_id == thread.active_branch_id,
-            ChatMessage.role == "user"
-        )
-    ).scalar_one_or_none()
+# ------------------------------------------------------------------ versions
+@router.get("/versions/{user_id}/{thread_id}")
+async def get_versions(user_id: str, thread_id: str, db=Depends(get_db)):
+    thread = _get_thread(db, user_id, thread_id)
+    branches = db.execute(select(ChatBranch).where(ChatBranch.thread_id == thread_id,
+                                                   ChatBranch.user_id == user_id)
+                          .order_by(ChatBranch.version_number.asc())).scalars().all()
+    return {"active_branch_id": thread.active_branch_id,
+            "versions": [{"id": b.id, "version_number": b.version_number,
+                          "edited_message_id": b.edited_message_id, "parent_branch_id": b.parent_branch_id,
+                          "created_at": b.created_at.isoformat()} for b in branches]}
 
-    if not original:
-        raise HTTPException(status_code=404, detail="Original prompt not found")
 
-    if not new_text.strip():
-        raise HTTPException(status_code=400, detail="Edited message cannot be empty")
-
-    old_branch = thread.active_branch_id
-
-    # Find the next version number
-    versions = db.execute(
-        select(ChatBranch).where(
-            ChatBranch.thread_id == thread_id
-        )
-    ).scalars().all()
-
-    next_version = max((b.version_number for b in versions), default=1) + 1
-
-    new_branch = ChatBranch(
-        id=str(uuid.uuid4()),
-        user_id=user_id,
-        thread_id=thread_id,
-        parent_branch_id=old_branch,
-        edited_message_id=message_id,
-        version_number=next_version
-    )
-    db.add(new_branch)
-    db.flush()
-
-    # Copy all messages before the edited prompt into the new branch
-    earlier_messages = db.execute(
-        select(ChatMessage).where(
-            ChatMessage.thread_id == thread_id,
-            ChatMessage.user_id == user_id,
-            ChatMessage.branch_id == old_branch,
-            ChatMessage.created_at < original.created_at
-        ).order_by(ChatMessage.created_at.asc())
-    ).scalars().all()
-
-    for message in earlier_messages:
-        db.add(ChatMessage(
-            user_id=user_id,
-            thread_id=thread_id,
-            branch_id=new_branch.id,
-            role=message.role,
-            content=message.content,
-            intent=message.intent,
-            routed_module=message.routed_module,
-            engine=message.engine,
-            image_url=message.image_url,
-            created_at=message.created_at
-        ))
-
-    # Save the replacement prompt in the new branch
-    edited = ChatMessage(
-        user_id=user_id,
-        thread_id=thread_id,
-        branch_id=new_branch.id,
-        role="user",
-        content=new_text.strip()
-    )
-    db.add(edited)
-
-    # Switch this thread to the new branch
-    thread.active_branch_id = new_branch.id
+@router.post("/versions/switch")
+async def switch_version(thread_id: str = Form(...), branch_id: str = Form(...),
+                         user_id: str = Depends(get_current_user), db=Depends(get_db)):
+    thread = _get_thread(db, user_id, thread_id)
+    branch = db.execute(select(ChatBranch).where(ChatBranch.id == branch_id, ChatBranch.thread_id == thread_id,
+                                                 ChatBranch.user_id == user_id)).scalar_one_or_none()
+    if not branch:
+        raise HTTPException(status_code=404, detail="Version not found")
+    thread.active_branch_id = branch.id
     thread.updated_at = datetime.utcnow()
-
     db.commit()
+    return {"message": "Version switched successfully", "active_branch_id": branch.id,
+            "version_number": branch.version_number}
 
-    # Generate a fresh reply for the edited prompt
-    context = build_context(db, user_id, thread_id, new_branch.id)
 
-    if thread.active_branch_id != new_branch.id:
-        raise HTTPException(status_code=500, detail="Branch switch failed")
+# ------------------------------------------------------------------ health check
+@router.get("/health")
+async def health():
+    """Open http://127.0.0.1:8000/api/chat/health to see what is working."""
+    return {"ollama": await run_in_threadpool(intent_router_llm.ollama_status),
+            "voice": voice_service.status(),
+            "sketch_module": os.getenv("SKETCH_MODULE_URL") or "Pollinations.ai (free)"}
 
-    result = intent_router_rulebased.process_message(new_text.strip(), context)
 
-    bot_message = ChatMessage(
-        user_id=user_id,
-        thread_id=thread_id,
-        branch_id=new_branch.id,
-        role="bot",
-        content=result.reply,
-        intent=result.intent,
-        routed_module=result.module,
-        engine=result.engine
-    )
-    db.add(bot_message)
-    db.commit()
-
-    return {
-        "branch_id": new_branch.id,
-        "version_number": new_branch.version_number,
-        "edited_message_id": str(edited.id),
-        "reply": result.reply,
-        "intent": result.intent,
-        "routed_module": result.module,
-        "engine": result.engine
-    }
-
-@router.get("/history/{user_id}/{thread_id}")
-async def get_history(
-    user_id: str,
-    thread_id: str,
-    limit: int = 200,
-    db=Depends(get_db)
-):
-    thread = db.execute(
-        select(ChatThread).where(
-            ChatThread.id == thread_id,
-            ChatThread.user_id == user_id
-        )
-    ).scalar_one_or_none()
-
-    if not thread:
-        raise HTTPException(status_code=404, detail="Conversation not found")
-
-    rows = db.execute(
-        select(ChatMessage).where(
-            ChatMessage.user_id == user_id,
-            ChatMessage.thread_id == thread_id,
-            ChatMessage.branch_id == thread.active_branch_id
-        )
-        .order_by(ChatMessage.created_at.asc())
-        .limit(limit)
-    ).scalars().all()
-
-    return [
-        {
-            "id": str(r.id),
-            "role": r.role,
-            "content": r.content,
-            "intent": r.intent,
-            "module": r.routed_module,
-            "engine": r.engine,
-            "created_at": r.created_at.isoformat()
-        }
-        for r in rows
-    ]
+# ------------------------------------------------------------------ voice (free, local Whisper)
+@router.post("/transcribe")
+async def transcribe_voice(audio: UploadFile = File(...), language: str = Form("en"),
+                           user_id: str = Depends(get_current_user)):
+    data = await audio.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="Empty recording")
+    if len(data) > MAX_AUDIO_BYTES:
+        raise HTTPException(status_code=413, detail="Recording too long")
+    suffix = os.path.splitext(audio.filename or "")[1] or ".webm"
+    fd, path = tempfile.mkstemp(suffix=suffix)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        result = await run_in_threadpool(voice_service.transcribe, path, language)
+    except voice_service.VoiceUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        import traceback; traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"Voice error: {exc}")
+    finally:
+        try:
+            os.remove(path)                  # the recording is never kept
+        except OSError:
+            pass
+    return result

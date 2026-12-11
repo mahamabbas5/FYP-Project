@@ -1,0 +1,10 @@
+fastapi>=0.110
+uvicorn[standard]
+sqlalchemy>=2.0
+psycopg2-binary
+python-multipart
+python-dotenv
+requests
+pillow
+faster-whisper>=1.0.3
+numpy
