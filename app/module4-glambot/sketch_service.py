@@ -28,9 +28,11 @@ os.makedirs(SKETCH_DIR, exist_ok=True)
 SKETCH_MODULE_URL = os.getenv("SKETCH_MODULE_URL", "").strip()
 POLLINATIONS_URL = "https://image.pollinations.ai/prompt/"
 
-STYLE = ("fashion design illustration, hand-drawn pencil and watercolor fashion sketch, full-length croquis "
-         "figure facing forward, entire outfit clearly visible from head to toe, elegant, detailed fabric and "
-         "embroidery, clean plain white background, professional fashion designer sketchbook style")
+STYLE = ("technical fashion flat sketch of ONLY the garment, drawn on an invisible mannequin form (ghost "
+         "mannequin), front view, no person, no human figure, no face, no head, no hands, no arms, no skin, no model, "
+         "hand-drawn pencil line art with a soft watercolor colour wash, clearly showing neckline, sleeves, hem, "
+         "embroidery and fabric details, centred on a clean plain white background, fashion designer sketchbook")
+NEGATIVE = "person, woman, girl, model, human, face, head, hands, skin, body, mannequin head, photo, background scenery"
 
 _http = requests.Session()
 
@@ -69,7 +71,7 @@ def _from_module6(prompt: str):
 def _from_pollinations(prompt: str):
     full = f"{prompt}. {STYLE}"
     url = POLLINATIONS_URL + quote(full[:900], safe="")
-    params = {"width": 768, "height": 1152, "model": "flux", "nologo": "true",
+    params = {"width": 768, "height": 1152, "model": "flux", "nologo": "true", "negative_prompt": NEGATIVE,
               "seed": random.randint(1, 10_000_000)}
     for attempt in range(3):
         try:

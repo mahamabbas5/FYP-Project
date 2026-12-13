@@ -116,8 +116,8 @@ Rules:
   When they do, use Pakistani Rupees written as "Rs" (for example Rs 15,000). Never use ₹, INR or Indian rupees.
 - If the user sends a photo, base your answer on what you actually see in it.
 - Never invent specific shop stock, product links or exact product prices.
-- Sketches are created by the app separately. Never write image tags or placeholders, and never claim that a
-  sketch or picture is shown in your message. You may offer to make a sketch when it would help.
+- Sketches and try-ons are done by separate app modules. Never write image tags or placeholders, and never claim
+  that a sketch or picture is shown in your message. Do not offer a sketch unless the user is designing an outfit.
 - If a question is not about fashion, answer briefly and kindly, then steer back to fashion.
 
 LANGUAGE (most important rule): {lang_rule}"""
@@ -125,9 +125,12 @@ LANGUAGE (most important rule): {lang_rule}"""
 SKETCH_PROMPT_SYSTEM = """You turn a user's fashion design request into an English prompt for an image generator.
 Use the whole conversation: keep every design detail the user gave earlier and apply any change asked for now.
 Urdu words: gala = neckline, bazu/baazu = sleeves, daman = hem, lamba/lambi = long, chota/choti = short.
-If the user sent a photo of an outfit, use its details. Fill missing details with tasteful choices that suit
-the garment. Describe: garment type, colours, fabric, neckline, sleeves, length and silhouette, embroidery or
-embellishment, dupatta or accessories. Under 60 words, no people's names, no prices.
+If a reference photo of an outfit is attached, describe THAT garment precisely (silhouette, neckline, sleeves,
+length, fabric look, trims) and then apply the changes the user asks for now (for example a new colour or
+sleeves). Fill missing details with tasteful choices that suit the garment. Describe: garment type, colours,
+fabric, neckline, sleeves, length and silhouette, embroidery or embellishment, dupatta if any.
+Describe ONLY the garment: never mention a model, woman, person, face, body or "wearing".
+Under 60 words, no people's names, no prices.
 Return JSON: {"prompt": "...", "summary": "..."} where summary is a 6-12 word English title of the design."""
 
 ACTION_SYSTEM = """You classify the user's latest message in a fashion chat app. The app can draw outfit sketches.
@@ -173,6 +176,28 @@ def wants_sketch(text: str) -> bool:
         return True
     # "make a black long frock", "ek white suit banao" -> design it
     return bool(_MAYBE_SKETCH.search(t) and _OUTFIT_WORDS.search(t) and not _QUESTION.search(t))
+
+
+_TRYON = re.compile(r"\btry(ing)?\b.{0,25}\bon\b|\btry(ing)?[\s-]*(it|this|that|these)\b|\btry-?on\b|virtual try|look on me|pehen kar|"
+                    r"pehen ke dekh|ٹرائی آن|پہن کر", re.I)
+_DESIGN_CHANGE = re.compile(r"\b(sleeves?|bazu|baazu|neck(line)?|gala|length|lamba|lambi|chota|choti|embroider\w*|"
+                            r"embellish\w*|border|slit|waist|flar\w*|belt|dupatta|duppata)\b|بازو|گلا|رنگ", re.I)
+_DESIGN_WORDS_GENERIC = re.compile(r"\b(dress|outfit|suit|libas|joda|jora)\b|لباس|جوڑا|سوٹ", re.I)
+_REF_TOO_OLD = 8
+
+DIRECTIVES = {
+    "ask_tryon": "The user wants to try something on but has not said what. Ask ONE short question: which garment "
+                 "(and colour) would they like to try on? Do not mention sketches.",
+    "tryon_card": "The user wants to try this on. In 1-2 short sentences confirm the look they described, then say a "
+                  "Virtual Try-On button is shown below so they can see it on themselves. Do not offer a sketch.",
+    "ask_design": "The user wants a design or sketch but gave no details. Ask ONE short question: which garment, "
+                  "colour and occasion? Do not draw anything yet.",
+}
+
+
+def _specifics(text):
+    e = extract_entities(text or "")
+    return bool(e["garment"] or e["color"] or e["fabric"])
 
 
 # ============================================================== output cleaning
@@ -251,6 +276,8 @@ def _stream_tokens(messages, num_predict=260):
             if not line:
                 continue
             chunk = json.loads(line)
+            if chunk.get("error"):
+                raise RuntimeError("Ollama error: " + str(chunk["error"])[:300])
             piece = f.feed(chunk.get("message", {}).get("content", ""))
             if piece:
                 yield piece
@@ -300,7 +327,7 @@ def _route_module(text, has_image):
     if _RECO_WORDS.search(text):
         return "outfit_search", INTENTS["outfit_search"]["module"]
     sc = score_intent(text, extract_entities(text), {})
-    if sc.key in ("try_on", "hijab", "vendor", "budget", "skin_tone", "body", "mood", "style_dna", "brand") \
+    if sc.key in ("hijab", "vendor", "budget", "skin_tone", "body", "mood", "style_dna", "brand") \
             and sc.confidence >= 0.7:
         return sc.key, INTENTS[sc.key]["module"]
     if has_image:
@@ -329,13 +356,39 @@ def _decide_sketch(text, history, last_bot_had_sketch):
 
 
 # ============================================================== main entry
-def respond_stream(text, history, image_b64=None, ui_lang="en", last_bot_had_sketch=False):
+def _plan(text, history, has_photo, has_ref, last_bot_had_sketch):
+    """Decides what to do. Returns (action, modules, directive).
+    action: 'sketch' | 'chat'.  modules: hand-off cards.  directive: extra instruction for a chat reply."""
+    tryon = bool(_TRYON.search(text))
+    recent_user = " ".join([h["content"] for h in history if h["role"] == "user"][-4:] + [text])
+    have_subject = has_photo or has_ref or last_bot_had_sketch or _specifics(text)
+
+    explicit = wants_sketch(text)
+    if explicit:
+        if not (has_photo or has_ref or _specifics(recent_user)):
+            return "chat", [], DIRECTIVES["ask_design"]            # "design a dress" with no details
+        return "sketch", ["dress_sketch"] + (["virtual_tryon"] if tryon else []), None
+
+    if tryon:
+        if not have_subject:
+            return "chat", [], DIRECTIVES["ask_tryon"]               # "I want to try something on"
+        ents = extract_entities(text)
+        changing = (ents["color"] or ents["fabric"] or _DESIGN_CHANGE.search(text))
+        if (has_photo or has_ref) and changing and not last_bot_had_sketch:
+            # "try this in black with full bazu": draw the changed dress first, then offer Try-On
+            return "sketch", ["dress_sketch", "virtual_tryon"], None
+        return "chat", ["virtual_tryon"], DIRECTIVES["tryon_card"]
+    return "maybe", [], None
+
+
+def respond_stream(text, history, image_b64=None, ui_lang="en", last_bot_had_sketch=False, ref_image_b64=None):
     """
     Generator of events:
       {"type": "status", "stage": "sketch"}       a sketch is being drawn
       {"type": "token", "text": "..."}            streamed reply text
       {"type": "image", "url": "/media/..."}      finished sketch
-      {"type": "final", reply, intent, module, image_url, language}
+      {"type": "final", reply, intent, module, image_url, language, sketch_prompt}
+    ref_image_b64: the most recent photo in this chat (used to draw changes of that outfit).
     """
     text = (text or "").strip()
     history = [h for h in history if h.get("content")][-12:]
@@ -343,8 +396,12 @@ def respond_stream(text, history, image_b64=None, ui_lang="en", last_bot_had_ske
     lang_rule = LANG_RULE[lang]
     system = {"role": "system", "content": SYSTEM_PROMPT.format(lang_rule=lang_rule)}
 
+    action, modules, directive = _plan(text, history, bool(image_b64), bool(ref_image_b64), last_bot_had_sketch)
     try:
-        sketch = _decide_sketch(text, history, last_bot_had_sketch)
+        if action == "maybe":
+            action = "sketch" if _decide_sketch(text, history, last_bot_had_sketch) else "chat"
+            if action == "sketch":
+                modules = ["dress_sketch"]
     except OllamaUnavailable as exc:
         print("[glambot]", exc)
         yield {"type": "token", "text": OFFLINE_MSG[lang]}
@@ -353,19 +410,24 @@ def respond_stream(text, history, image_b64=None, ui_lang="en", last_bot_had_ske
         return
     except Exception as exc:
         print("[glambot] sketch decision failed:", exc)
-        sketch = False
+        action = "chat"
 
-    if sketch:
-        yield from _sketch_flow(text, history, image_b64, lang, lang_rule, system)
+    if action == "sketch":
+        yield from _sketch_flow(text, history, image_b64 or ref_image_b64, lang, lang_rule, system, modules)
         return
 
+    note = f"Keep it short. {directive} " if directive else "Keep it short. "
     user_msg = {"role": "user",
                 "content": (text or "Please look at this photo and give me styling advice.")
-                + f"\n\n[Keep it short. {lang_rule}]"}
+                + f"\n\n[{note}{lang_rule}]"}
     if image_b64:
         user_msg["images"] = [image_b64]
 
-    intent, module = _route_module(text, bool(image_b64))
+    if modules:
+        intent, module = "try_on", ",".join(modules)
+    else:
+        intent, mod = _route_module(text, bool(image_b64))
+        module = mod
     reply = ""
     try:
         for piece in _stream_tokens([system] + history + [user_msg]):
@@ -378,27 +440,33 @@ def respond_stream(text, history, image_b64=None, ui_lang="en", last_bot_had_ske
         intent, module = "error", None
     except Exception as exc:
         print("[glambot] Ollama stream error:", exc)
-        if not reply:
+        if not reply.strip():
             reply = OFFLINE_MSG[lang]
             yield {"type": "token", "text": reply}
+            intent, module = "error", None
     yield {"type": "final", "reply": clean_text(reply).strip(), "intent": intent, "module": module,
            "image_url": None, "language": lang}
 
 
-def _sketch_flow(text, history, image_b64, lang, lang_rule, system):
+_PERSON_WORDS = re.compile(r"\b(woman|women|girl|lady|ladies|model|models|mannequin|person|people|female|wearing|"
+                           r"worn by|portrait|face|body)\b,?\s*", re.I)
+
+
+def _sketch_flow(text, history, ref_b64, lang, lang_rule, system, modules=None):
+    modules = modules or ["dress_sketch"]
     yield {"type": "status", "stage": "sketch"}
 
-    # 1. English image prompt from the whole conversation (works for Urdu / Roman Urdu input too).
+    # 1. English image prompt from the whole conversation (+ the reference photo, if any).
     prompt, summary = None, None
     try:
         req = {"role": "user", "content": text or "Design an outfit inspired by this photo."}
-        if image_b64:
-            req["images"] = [image_b64]
+        if ref_b64:
+            req["images"] = [ref_b64]
         out = _json_call([{"role": "system", "content": SKETCH_PROMPT_SYSTEM}] + history[-8:] + [req],
                          {"type": "object",
                           "properties": {"prompt": {"type": "string"}, "summary": {"type": "string"}},
                           "required": ["prompt", "summary"]},
-                         num_predict=180)
+                         num_predict=200)
         prompt, summary = (out.get("prompt") or "").strip(), (out.get("summary") or "").strip()
     except Exception as exc:
         print("[glambot] sketch prompt error:", exc)
@@ -407,6 +475,7 @@ def _sketch_flow(text, history, image_b64, lang, lang_rule, system):
         prompt = " ".join(x for x in (e["color"], e["fabric"], e["garment"] or "Pakistani formal dress") if x)
         prompt += ", elegant embroidery, full length"
         summary = prompt
+    prompt = _PERSON_WORDS.sub("", prompt).strip(" ,")      # garment only: no model, no face
 
     # 2. Generate the image in the background while the reply streams.
     result_q: "queue.Queue" = queue.Queue()
@@ -415,6 +484,8 @@ def _sketch_flow(text, history, image_b64, lang, lang_rule, system):
     # 3. Short description in the user's language.
     reply = ""
     task = SKETCH_REPLY_TASK.format(summary=summary, lang_rule=lang_rule)
+    if "virtual_tryon" in modules:
+        task = task[:-1] + " Also mention that a Virtual Try-On button is below.]"
     try:
         for piece in _stream_tokens([system] + history[-6:]
                                     + [{"role": "user", "content": (text or "Design an outfit") + "\n\n" + task}],
@@ -431,7 +502,7 @@ def _sketch_flow(text, history, image_b64, lang, lang_rule, system):
         reply += SKETCH_FAIL_MSG[lang]
         yield {"type": "token", "text": SKETCH_FAIL_MSG[lang]}
 
-    yield {"type": "final", "reply": clean_text(reply).strip(), "intent": "sketch", "module": "dress_sketch",
+    yield {"type": "final", "reply": clean_text(reply).strip(), "intent": "sketch", "module": ",".join(modules),
            "image_url": image_url, "language": lang, "sketch_prompt": prompt}
 
 

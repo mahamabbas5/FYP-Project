@@ -44,15 +44,21 @@ def get_current_user(user_id: str = Form(...)) -> str:
 
 router = APIRouter(prefix="/api/chat", tags=["glam_bot"])
 
-engine = create_engine(os.environ["DATABASE_URL"], pool_pre_ping=True, pool_recycle=280)
+from sqlalchemy.engine import make_url
+
+_db_url = make_url(os.environ["DATABASE_URL"])
+# pool_pre_ping + short recycle keep Neon (which suspends idle databases) from dropping connections
+engine = create_engine(os.environ["DATABASE_URL"], pool_pre_ping=True, pool_recycle=240,
+                       connect_args={"connect_timeout": 20})
 SessionLocal = sessionmaker(bind=engine)
+print(f"[glambot] database: {_db_url.host} / {_db_url.database}")
 
 MEDIA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "media")
 UPLOAD_DIR = os.path.join(MEDIA_DIR, "uploads")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
-MAX_AUDIO_BYTES = 8 * 1024 * 1024
+MAX_AUDIO_BYTES = 15 * 1024 * 1024
 MAX_TEXT = 2000
 
 # ------------------------------------------------------------------ one-time schema setup / migration
@@ -60,6 +66,7 @@ Base.metadata.create_all(engine)
 with engine.begin() as conn:
     conn.execute(sql_text("ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS branch_id VARCHAR"))
     conn.execute(sql_text("ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS image_url VARCHAR"))
+    conn.execute(sql_text("ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS sketch_prompt TEXT"))
     conn.execute(sql_text("ALTER TABLE chat_threads ADD COLUMN IF NOT EXISTS active_branch_id VARCHAR"))
     # Older conversations: give each a default branch and link its messages to it
     conn.execute(sql_text("""
@@ -88,7 +95,7 @@ def get_db():
         db.close()
 
 
-GREETING = "Hi, I'm Glam Bot! Ask me about outfits, sketches, tailors, hijab styling, or your budget."
+GREETING = "Hi, I'm Glam Bot! Ask me about outfits, sketches, tailors, or hijab styling."
 
 
 # ------------------------------------------------------------------ helpers
@@ -108,6 +115,13 @@ def _branch_rows(db, user_id, thread_id, branch_id, limit=200):
                                   ChatMessage.branch_id == branch_id)
         .order_by(ChatMessage.created_at.asc()).limit(limit)
     ).scalars().all()
+
+
+def _recent_photo_url(rows, window=8):
+    for r in reversed(rows[-window:]):
+        if r.role == "user" and r.image_url:
+            return r.image_url
+    return None
 
 
 def _llm_history(rows):
@@ -143,22 +157,31 @@ async def _save_upload(image: Optional[UploadFile]):
         buf = io.BytesIO()
         img.save(buf, "JPEG", quality=85)
         data = buf.getvalue()
+        small = img.copy()
+        small.thumbnail((896, 896))                      # Gemma looks at 896 px images; smaller = faster
+        sbuf = io.BytesIO()
+        small.save(sbuf, "JPEG", quality=82)
+        llm_data = sbuf.getvalue()
     except Exception:
         raise HTTPException(status_code=400, detail="Unsupported image file")
     name = f"{uuid.uuid4().hex}.jpg"
     with open(os.path.join(UPLOAD_DIR, name), "wb") as f:
         f.write(data)
-    return f"/media/uploads/{name}", base64.b64encode(data).decode()
+    return f"/media/uploads/{name}", base64.b64encode(llm_data).decode()
 
 
-def _b64_from_url(url):
+def _b64_from_url(url, max_px=896):
     if not url or not url.startswith("/media/"):
         return None
     path = os.path.join(MEDIA_DIR, url[len("/media/"):].replace("/", os.sep))
     try:
-        with open(path, "rb") as f:
-            return base64.b64encode(f.read()).decode()
-    except OSError:
+        from PIL import Image
+        img = Image.open(path).convert("RGB")
+        img.thumbnail((max_px, max_px))
+        buf = io.BytesIO()
+        img.save(buf, "JPEG", quality=82)
+        return base64.b64encode(buf.getvalue()).decode()
+    except Exception:
         return None
 
 
@@ -173,7 +196,7 @@ def _save_bot(user_id, thread_id, branch_id, final):
         bot = ChatMessage(user_id=user_id, thread_id=thread_id, branch_id=branch_id, role="bot",
                           content=final.get("reply") or "…", intent=final.get("intent"),
                           routed_module=final.get("module"), engine="llm_powered",
-                          image_url=final.get("image_url"))
+                          image_url=final.get("image_url"), sketch_prompt=final.get("sketch_prompt"))
         db.add(bot)
         thread = db.get(ChatThread, thread_id)
         if thread:
@@ -182,6 +205,7 @@ def _save_bot(user_id, thread_id, branch_id, final):
         return {"type": "done", "bot_message_id": str(bot.id), "reply": bot.content,
                 "intent": final.get("intent"), "routed_module": final.get("module"),
                 "image_url": final.get("image_url"), "language": final.get("language"),
+                "sketch_prompt": final.get("sketch_prompt"),
                 "title": thread.title if thread else None, "branch_id": branch_id}
     except Exception as exc:
         db.rollback()
@@ -191,12 +215,13 @@ def _save_bot(user_id, thread_id, branch_id, final):
         db.close()
 
 
-def _reply_events(*, user_id, thread_id, branch_id, text, image_b64, ui_lang, history, last_sketch, first_event):
+def _reply_events(*, user_id, thread_id, branch_id, text, image_b64, ui_lang, history, last_sketch, first_event,
+                  ref_b64=None):
     """Streams the bot reply as NDJSON lines, then saves it."""
     yield _ndjson(first_event)
     final, partial = None, ""
     try:
-        for ev in intent_router_llm.respond_stream(text, history, image_b64, ui_lang, last_sketch):
+        for ev in intent_router_llm.respond_stream(text, history, image_b64, ui_lang, last_sketch, ref_b64):
             if ev["type"] == "final":
                 final = ev
                 continue
@@ -292,6 +317,7 @@ async def get_history(user_id: str, thread_id: str, limit: int = 200, db=Depends
     rows = _branch_rows(db, user_id, thread_id, thread.active_branch_id, limit)
     return [{"id": str(r.id), "role": r.role, "content": r.content, "intent": r.intent,
              "module": r.routed_module, "engine": r.engine, "image_url": r.image_url,
+             "sketch_prompt": r.sketch_prompt,
              "created_at": r.created_at.isoformat()} for r in rows]
 
 
@@ -305,7 +331,9 @@ async def _prepare_message(text, thread_id, language, user_id, image):
     try:
         thread = _get_thread(db, user_id, thread_id)
         branch_id = thread.active_branch_id
-        history, last_sketch = _llm_history(_branch_rows(db, user_id, thread_id, branch_id))
+        rows = _branch_rows(db, user_id, thread_id, branch_id)
+        history, last_sketch = _llm_history(rows)
+        ref_url = _recent_photo_url(rows)
         um = ChatMessage(user_id=user_id, thread_id=thread_id, branch_id=branch_id, role="user",
                          content=text, image_url=image_url)
         db.add(um)
@@ -318,7 +346,8 @@ async def _prepare_message(text, thread_id, language, user_id, image):
     finally:
         db.close()
     return dict(user_id=user_id, thread_id=thread_id, branch_id=branch_id, text=text, image_b64=image_b64,
-                ui_lang=language, history=history, last_sketch=last_sketch, first_event=meta)
+                ui_lang=language, history=history, last_sketch=last_sketch, first_event=meta,
+                ref_b64=None if image_b64 else _b64_from_url(ref_url))
 
 
 @router.post("/message/stream")
@@ -372,6 +401,7 @@ async def _prepare_edit(message_id, new_text, thread_id, language, user_id):
                              content=new_text, image_url=original.image_url)   # keep the photo if there was one
         db.add(edited)
         history, last_sketch = _llm_history(earlier)
+        ref_url = original.image_url or _recent_photo_url(earlier)
         thread.active_branch_id = new_branch.id
         thread.updated_at = datetime.utcnow()
         db.commit()
@@ -383,7 +413,8 @@ async def _prepare_edit(message_id, new_text, thread_id, language, user_id):
     finally:
         db.close()
     return dict(user_id=user_id, thread_id=thread_id, branch_id=meta["branch_id"], text=new_text,
-                image_b64=image_b64, ui_lang=language, history=history, last_sketch=last_sketch, first_event=meta)
+                image_b64=image_b64, ui_lang=language, history=history, last_sketch=last_sketch, first_event=meta,
+                ref_b64=None if image_b64 else _b64_from_url(ref_url))
 
 
 @router.post("/edit/stream")
@@ -432,7 +463,16 @@ async def switch_version(thread_id: str = Form(...), branch_id: str = Form(...),
 @router.get("/health")
 async def health():
     """Open http://127.0.0.1:8000/api/chat/health to see what is working."""
-    return {"ollama": await run_in_threadpool(intent_router_llm.ollama_status),
+    def db_check():
+        try:
+            with engine.connect() as c:
+                return {"ok": True, "host": _db_url.host, "database": _db_url.database,
+                        "threads": c.execute(sql_text("SELECT count(*) FROM chat_threads")).scalar(),
+                        "messages": c.execute(sql_text("SELECT count(*) FROM chat_messages")).scalar()}
+        except Exception as exc:
+            return {"ok": False, "host": _db_url.host, "database": _db_url.database, "error": str(exc)[:400]}
+    return {"database": await run_in_threadpool(db_check),
+            "ollama": await run_in_threadpool(intent_router_llm.ollama_status),
             "voice": voice_service.status(),
             "sketch_module": os.getenv("SKETCH_MODULE_URL") or "Pollinations.ai (free)"}
 

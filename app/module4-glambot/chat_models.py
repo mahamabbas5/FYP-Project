@@ -28,6 +28,7 @@ class ChatMessage(Base):
     routed_module = Column(String, nullable=True)
     engine = Column(String, nullable=True)       # "rule_based" | "llm_powered"
     image_url = Column(String, nullable=True)
+    sketch_prompt = Column(Text, nullable=True)  # English prompt used to draw the sketch (hand-off to Module 6)
     created_at = Column(DateTime, default=datetime.utcnow, index=True)
 
 

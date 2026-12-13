@@ -103,17 +103,38 @@ def _language_probs(model, audio):
     return dict(info.all_language_probs or [(info.language, info.language_probability)])
 
 
+def _load_audio(path):
+    """16 kHz mono float32 samples. The browser sends a ready-made WAV, so no ffmpeg/PyAV is needed;
+    other formats fall back to faster-whisper's own decoder."""
+    import wave
+    import numpy as np
+    try:
+        with wave.open(path, "rb") as wf:
+            if wf.getsampwidth() == 2 and wf.getframerate() == 16000:
+                raw = wf.readframes(wf.getnframes())
+                audio = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+                if wf.getnchannels() > 1:
+                    audio = audio.reshape(-1, wf.getnchannels()).mean(axis=1)
+                return audio
+    except Exception:
+        pass                                   # not a plain WAV
+    try:
+        from faster_whisper import decode_audio
+        return decode_audio(path, sampling_rate=16000)
+    except Exception as exc:
+        raise ValueError("This audio format could not be read on the server. Update the audio libraries with: "
+                         f"pip install -U av faster-whisper  ({exc})") from exc
+
+
 def transcribe(path: str, ui_lang: str = "en") -> dict:
     if _state["status"] == "loading" and _model is None:
         raise VoiceUnavailable("The voice engine is still loading (the first start downloads the Whisper "
                                "model, about 1.5 GB). Please try again in a minute.")
     model = get_model()
-    from faster_whisper import decode_audio
-    try:
-        audio = decode_audio(path, sampling_rate=16000)
-    except Exception as exc:
-        raise ValueError(f"Could not read the recording: {exc}") from exc
+    audio = _load_audio(path)
     duration = len(audio) / 16000.0
+    if duration > 125:
+        raise ValueError("Audio is longer than 2 minutes. Please use a shorter voice note.")
     if duration < 0.4:
         return {"text": "", "language": ui_lang, "duration": duration}
 

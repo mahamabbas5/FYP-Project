@@ -28,7 +28,7 @@
      */
     (function (global) {
       'use strict';
-      const GB_DATA = { "INTENTS": { "try_on": { "module": "virtual_tryon", "label": "Module 3 (Virtual Try-On)", "kws": [["try on", 0.8], ["try-on", 0.8], ["virtual try", 0.85], ["look on me", 0.8], ["show me in", 0.6], ["wear", 0.4], ["pehen kar", 0.8], ["try karo", 0.8], ["mujh par", 0.6], ["ٹرائی آن", 0.85], ["پہن کر", 0.8], ["مجھ پر", 0.6]] }, "sketch": { "module": "dress_sketch", "label": "Module 6 (Dress Sketch Generator)", "kws": [["sketch", 0.9], ["design", 0.6], ["dream outfit", 0.85], ["custom dress", 0.85], ["draw", 0.7], ["blueprint", 0.8], ["embroidery", 0.4], ["design banao", 0.85], ["naksha", 0.8], ["khaka", 0.8], ["ڈیزائن", 0.7], ["خاکہ", 0.85], ["اسکیچ", 0.9]] }, "hijab": { "module": "hijab_styling", "label": "Module 7 (Hijab & Modest Styling)", "kws": [["hijab", 0.9], ["modest", 0.8], ["draping", 0.8], ["drape", 0.7], ["scarf", 0.6], ["abaya", 0.5], ["حجاب", 0.9], ["اسکارف", 0.6], ["عبایا", 0.5], ["ڈریپ", 0.7]] }, "vendor": { "module": "tailor_discovery", "label": "Module 8 (Tailor Discovery)", "kws": [["tailor", 0.85], ["vendor", 0.8], ["boutique", 0.8], ["shop near", 0.75], ["near me", 0.6], ["stitch", 0.4], ["darzi", 0.9], ["درزی", 0.9], ["ٹیلر", 0.85], ["بوتیک", 0.8], ["قریب", 0.5]] }, "budget": { "module": "budget_optimizer", "label": "Module 5 (Budget Optimizer)", "kws": [["budget", 0.9], ["spend", 0.6], ["price range", 0.7], ["afford", 0.7], ["rupees", 0.6], ["pkr", 0.7], ["bajet", 0.9], ["paisay", 0.6], ["rupay", 0.6], ["sasta", 0.6], ["بجٹ", 0.9], ["روپے", 0.6], ["سستا", 0.6], ["قیمت", 0.5]] }, "skin_tone": { "module": "skin_tone", "label": "Module 5 (Skin Tone & Colour Palette)", "kws": [["skin tone", 0.92], ["undertone", 0.8], ["colors suit", 0.85], ["colours suit", 0.85], ["which color", 0.6], ["skin ka rang", 0.85], ["rang suit", 0.75], ["جلد کا رنگ", 0.9], ["اسکن ٹون", 0.92]] }, "body": { "module": "body_measurement", "label": "Module 2 (Body Measurements)", "kws": [["measurement", 0.85], ["body shape", 0.88], ["my size", 0.6], ["measure me", 0.88], ["naap", 0.85], ["ناپ", 0.85], ["باڈی شیپ", 0.88]] }, "mood": { "module": "mood_outfit", "label": "Module 5 (Mood-to-Outfit)", "kws": [["mood", 0.85], ["feeling", 0.5], ["i feel", 0.5], ["mood ke mutabiq", 0.9], ["موڈ", 0.85]] }, "style_dna": { "module": "style_dna", "label": "Module 5 (Style DNA)", "kws": [["style quiz", 0.92], ["style dna", 0.95], ["my style", 0.55], ["style persona", 0.9], ["اسٹائل کوئز", 0.92]] }, "brand": { "module": "brand_storefront", "label": "Module 9 (Designer Storefront)", "kws": [["khaadi", 0.85], ["sana safinaz", 0.85], ["zara shahjahan", 0.85], ["bonanza", 0.85], ["sapphire", 0.85], ["edenrobe", 0.85], ["gul ahmed", 0.85], ["maria b", 0.85], ["nishat", 0.85], ["alkaram", 0.85], ["brand", 0.7], ["storefront", 0.9], ["designer collection", 0.85], ["verified designer", 0.9], ["برانڈ", 0.8]] }, "outfit_search": { "module": "recommendation", "label": "Module 5 (Recommendation Engine)", "kws": [["show me", 0.5], ["looking for", 0.55], ["suggest", 0.6], ["recommend", 0.6], ["outfit", 0.6], ["dress for", 0.6], ["wedding", 0.5], ["eid", 0.5], ["party", 0.5], ["mehndi", 0.5], ["dikhao", 0.6], ["chahiye", 0.55], ["shadi", 0.5], ["چاہیے", 0.55], ["دکھائیں", 0.6], ["دکھاؤ", 0.6], ["شادی", 0.5], ["عید", 0.5], ["آؤٹ فٹ", 0.7]] }, "greeting": { "module": null, "label": "—", "kws": [["hi", 0.95], ["hello", 0.95], ["hey", 0.95], ["salam", 0.95], ["assalam", 0.95], ["assalam o alaikum", 0.98], ["السلام علیکم", 0.98], ["سلام", 0.9], ["ہیلو", 0.95]] } }, "GARMENTS": { "lehenga": ["lehenga", "lehnga", "lengha", "لہنگا", "لہنگے"], "gharara": ["gharara", "ghrara", "غرارہ"], "sharara": ["sharara", "شرارہ"], "shalwar kameez": ["shalwar kameez", "shalwar", "salwar", "kameez", "قمیض", "شلوار"], "saree": ["saree", "sari", "ساڑھی"], "gown": ["gown", "گاؤن"], "kurta": ["kurta", "kurti", "کرتا", "کرتی"], "dupatta": ["dupatta", "duppata", "dopatta", "dupata", "دوپٹہ", "دوپٹے"], "bridal wear": ["bridal wear", "bridal", "dulhan", "دلہن"], "frock": ["frock", "فراک"], "maxi": ["maxi", "میکسی"], "abaya": ["abaya", "عبایا"], "peplum": ["peplum"] }, "COLORS": { "red": ["red", "laal", "lal", "سرخ", "لال"], "blue": ["blue", "neela", "نیلا", "نیلی"], "green": ["green", "hara", "سبز", "ہرا"], "black": ["black", "kala", "کالا", "کالی"], "white": ["white", "safed", "سفید"], "pink": ["pink", "gulabi", "گلابی"], "gold": ["gold", "golden", "sunehri", "سنہری"], "maroon": ["maroon", "میرون"], "yellow": ["yellow", "peela", "پیلا", "پیلی"], "purple": ["purple", "jamni", "جامنی"], "orange": ["orange", "نارنجی"], "silver": ["silver", "chandi", "چاندی"], "navy": ["navy"], "peach": ["peach"], "turquoise": ["turquoise", "firozi", "فیروزی"] }, "FABRICS": { "lawn": ["lawn", "لان"], "chiffon": ["chiffon", "شیفون"], "silk": ["silk", "resham", "ریشم"], "organza": ["organza", "آرگنزا"], "cotton": ["cotton", "کاٹن"], "velvet": ["velvet", "مخمل"], "net": ["net"], "georgette": ["georgette", "جارجٹ"], "linen": ["linen", "لنن"], "chikankari": ["chikankari", "چکن کاری"] }, "BRANDS": ["khaadi", "sana safinaz", "zara shahjahan", "bonanza", "sapphire", "edenrobe", "gul ahmed", "maria b", "nishat", "alkaram"], "UR_NAMES": { "lehenga": "لہنگا", "gharara": "غرارہ", "sharara": "شرارہ", "shalwar kameez": "شلوار قمیض", "saree": "ساڑھی", "gown": "گاؤن", "kurta": "کرتا", "dupatta": "دوپٹہ", "bridal wear": "دلہن کا جوڑا", "frock": "فراک", "maxi": "میکسی", "abaya": "عبایا", "peplum": "پیپلم", "red": "سرخ", "blue": "نیلا", "green": "سبز", "black": "کالا", "white": "سفید", "pink": "گلابی", "gold": "سنہری", "maroon": "میرون", "yellow": "پیلا", "purple": "جامنی", "orange": "نارنجی", "silver": "چاندی", "navy": "نیوی", "peach": "پیچ", "turquoise": "فیروزی", "lawn": "لان", "chiffon": "شیفون", "silk": "ریشم", "organza": "آرگنزا", "cotton": "کاٹن", "velvet": "مخمل", "net": "نیٹ", "georgette": "جارجٹ", "linen": "لنن", "chikankari": "چکن کاری" }, "REPLIES": { "greeting": { "en": "Hi, I'm Glam Bot! Ask me about outfits, sketches, tailors, hijab styling, or your budget.", "roman": "Assalam o alaikum! Main Glam Bot hoon — outfits, sketch, darzi, hijab ya budget ke baare mein poochiye.", "ur": "السلام علیکم! میں گلیم بوٹ ہوں — آؤٹ فٹ، اسکیچ، درزی، حجاب یا بجٹ کے بارے میں پوچھیں۔" }, "clarify": { "en": "Just to be sure — would you like to try something on, get a sketch, find a tailor, or set a budget?", "roman": "Zara wazahat kar dein — try-on, sketch, darzi ya budget mein se kya chahiye?", "ur": "ذرا وضاحت کر دیں — ٹرائی آن، اسکیچ، درزی یا بجٹ میں سے کیا چاہیے؟" }, "try_on": { "en": "Routing to virtual try-on{d}. Upload or take a full-body photo to continue.", "roman": "Virtual try-on kholta hoon{d}. Full-body photo upload ya capture kijiye.", "ur": "ورچوئل ٹرائی آن کھول رہی ہوں{d}۔ پوری باڈی کی تصویر لیں یا اپ لوڈ کریں۔" }, "sketch": { "en": "Turning that into a tailor-ready sketch prompt{d}.", "roman": "Aap ki baat ko tailor-ready sketch prompt mein badal raha hoon{d}.", "ur": "آپ کی بات کو درزی کے لیے اسکیچ میں بدل رہی ہوں{d}۔" }, "hijab": { "en": "Pulling hijab draping styles that suit your face shape, skin tone and the occasion.", "roman": "Aap ke chehre, rang aur mauqe ke mutabiq hijab draping styles la raha hoon.", "ur": "آپ کے چہرے، رنگ اور موقع کے مطابق حجاب ڈریپنگ اسٹائلز لا رہی ہوں۔" }, "vendor": { "en": "Searching nearby tailors, ranked by distance and trust score.", "roman": "Qareeb ke darzi dhoond raha hoon — doori aur trust score ke hisaab se.", "ur": "قریبی درزی تلاش کر رہی ہوں — فاصلے اور ٹرسٹ اسکور کے مطابق۔" }, "budget_with": { "en": "Got it — building a spend plan around PKR {b:,} across garment, stitching, accessories and shoes.", "roman": "Theek hai — PKR {b:,} ka plan garment, stitching, accessories aur shoes mein banata hoon.", "ur": "ٹھیک ہے — PKR {b:,} کا پلان کپڑے، سلائی، ایکسیسریز اور جوتوں میں بنا رہی ہوں۔" }, "budget_ask": { "en": "Sure — what's your total budget in PKR?", "roman": "Zaroor — aap ka kul budget PKR mein kitna hai?", "ur": "ضرور — آپ کا کل بجٹ روپوں میں کتنا ہے؟" }, "skin_tone": { "en": "Let's find your tone — take a face photo in daylight and I'll build your colour palette.", "roman": "Chaliye aap ka skin tone dekhte hain — din ki roshni mein chehre ki photo lein.", "ur": "آپ کا اسکن ٹون دیکھتے ہیں — دن کی روشنی میں چہرے کی تصویر لیں۔" }, "body": { "en": "Opening body analysis — enter your height or take a full-body photo for measurements.", "roman": "Body analysis khol raha hoon — apna qad likhein ya full-body photo lein.", "ur": "باڈی اینالیسس کھول رہی ہوں — اپنا قد لکھیں یا پوری باڈی کی تصویر لیں۔" }, "mood": { "en": "Tell me your mood, occasion and season and I'll curate a complete look.", "roman": "Apna mood, mauqa aur season batayein, main poora look bana deta hoon.", "ur": "اپنا موڈ، موقع اور موسم بتائیں، میں مکمل لُک تیار کر دوں گی۔" }, "style_dna": { "en": "Starting your 5-question Style DNA quiz.", "roman": "Aap ka 5 sawalon ka Style DNA quiz shuru karta hoon.", "ur": "آپ کا 5 سوالوں کا اسٹائل ڈی این اے کوئز شروع کر رہی ہوں۔" }, "brand": { "en": "Opening the verified storefront{b}.", "roman": "Verified storefront khol raha hoon{b}.", "ur": "تصدیق شدہ اسٹور فرنٹ کھول رہی ہوں{b}۔" }, "outfit_search": { "en": "Here are curated looks{d} matching your request.", "roman": "Ye rahe aap ki request ke mutabiq curated looks{d}.", "ur": "یہ رہے آپ کی درخواست کے مطابق منتخب لُکس{d}۔" }, "image_query": { "en": "Got your photo — sending it to virtual try-on{d}.", "roman": "Photo mil gayi — virtual try-on mein bhej raha hoon{d}.", "ur": "تصویر مل گئی — ورچوئل ٹرائی آن میں بھیج رہی ہوں{d}۔" } }, "FABRIC_PROMPT": { "en": "Which fabric would you like — chiffon, silk, organza, or lawn?", "roman": "Kaun sa fabric chahiye — chiffon, silk, organza ya lawn?", "ur": "آپ کو کون سا کپڑا چاہیے — شیفون، ریشم، آرگنزا یا لان؟" }, "CHIPS": { "skin": { "en": "Analyze my skin tone", "roman": "Mera skin tone dekhein", "ur": "میرا اسکن ٹون دیکھیں", "text": "analyze my skin tone" }, "tailor": { "en": "Find local tailors", "roman": "Qareebi darzi dhoondein", "ur": "قریبی درزی تلاش کریں", "text": "find local tailors" }, "tryon": { "en": "Try something on", "roman": "Try-on karein", "ur": "ٹرائی آن کریں", "text": "try on a lehenga" }, "budget": { "en": "Plan my budget", "roman": "Budget banayein", "ur": "بجٹ بنائیں", "text": "plan my budget" }, "sketch": { "en": "Design a dress", "roman": "Dress design karein", "ur": "ڈریس ڈیزائن کریں", "text": "sketch my dream outfit" }, "hijab": { "en": "Hijab styles", "roman": "Hijab styles", "ur": "حجاب اسٹائلز", "text": "hijab draping styles" }, "mood": { "en": "Mood-based look", "roman": "Mood ke mutabiq look", "ur": "موڈ کے مطابق لُک", "text": "mood based outfit" }, "brands": { "en": "Browse brands", "roman": "Brands dekhein", "ur": "برانڈز دیکھیں", "text": "show Khaadi storefront" }, "blue": { "en": "Same in blue", "roman": "Wohi blue mein", "ur": "وہی نیلے میں", "text": "show me the same in blue" }, "quiz": { "en": "Style DNA quiz", "roman": "Style DNA quiz", "ur": "اسٹائل کوئز", "text": "style dna quiz" } }, "CHIPS_BY_INTENT": { "null": ["skin", "tailor", "tryon", "budget"], "greeting": ["skin", "tailor", "tryon", "budget"], "clarify": ["tryon", "sketch", "tailor", "budget"], "outfit_search": ["blue", "tryon", "tailor", "budget"], "try_on": ["blue", "skin", "tailor", "budget"], "sketch": ["blue", "tailor", "budget", "tryon"], "hijab": ["skin", "tryon", "brands", "tailor"], "vendor": ["sketch", "budget", "tryon", "mood"], "budget": ["tailor", "brands", "mood", "tryon"], "skin_tone": ["mood", "brands", "tryon", "quiz"], "body": ["tryon", "skin", "tailor", "budget"], "mood": ["skin", "tailor", "budget", "tryon"], "style_dna": ["mood", "skin", "brands", "tryon"], "brand": ["tryon", "budget", "hijab", "tailor"] }, "CONSENT": { "voice": { "en": "To understand your Urdu or English request, FitCheck sends your voice recording (up to 30 seconds) to our server for transcription. The recording is deleted as soon as it is converted to text and is never saved. You can withdraw this consent at any time in Profile > Privacy.", "ur": "آپ کی اردو یا انگلش درخواست سمجھنے کے لیے فٹ چیک آپ کی آواز (زیادہ سے زیادہ 30 سیکنڈ) ٹرانسکرپشن کے لیے سرور کو بھیجتا ہے۔ ٹیکسٹ بنتے ہی ریکارڈنگ حذف ہو جاتی ہے اور محفوظ نہیں کی جاتی۔ آپ کسی بھی وقت پروفائل > پرائیویسی میں رضامندی واپس لے سکتی ہیں۔" }, "image": { "en": "To style your photo, FitCheck sends it securely to our server for analysis. It is processed temporarily and deleted when your session ends unless you choose to save it. Saved photos are encrypted. You can withdraw consent or delete saved media in Profile > Privacy.", "ur": "آپ کی تصویر کو اسٹائل کرنے کے لیے فٹ چیک اسے محفوظ طریقے سے سرور کو بھیجتا ہے۔ تصویر عارضی طور پر پروسیس ہوتی ہے اور سیشن ختم ہوتے ہی حذف ہو جاتی ہے، جب تک آپ اسے محفوظ نہ کریں۔ محفوظ تصاویر انکرپٹ ہوتی ہیں۔ پروفائل > پرائیویسی میں رضامندی واپس لی جا سکتی ہے۔" } }, "ROMAN_HINTS": ["aap", "bajet", "banao", "chahie", "chahiye", "darzi", "dikha", "dikhao", "hai", "hain", "isi", "ka", "kahan", "kaise", "kapray", "kapre", "karo", "ke", "khaka", "ki", "kijiye", "ko", "kya", "liye", "main", "mein", "mera", "meri", "mujhe", "naksha", "paisay", "par", "pe", "pehen", "pehn", "rang", "rupay", "sasta", "shadi", "wahi", "wala", "wali", "wohi"], "FOLLOWUP": "\\b(same|that one|it too|also|isi|wohi|wahi|us mein|us me)\\b|وہی|اسی", "THRESHOLD": 0.7, "MAX_CHARS": 500, "MAX_VOICE": 30 };
+      const GB_DATA = { "INTENTS": { "try_on": { "module": "virtual_tryon", "label": "Module 3 (Virtual Try-On)", "kws": [["try on", 0.8], ["try-on", 0.8], ["virtual try", 0.85], ["look on me", 0.8], ["show me in", 0.6], ["wear", 0.4], ["pehen kar", 0.8], ["try karo", 0.8], ["mujh par", 0.6], ["ٹرائی آن", 0.85], ["پہن کر", 0.8], ["مجھ پر", 0.6]] }, "sketch": { "module": "dress_sketch", "label": "Module 6 (Dress Sketch Generator)", "kws": [["sketch", 0.9], ["design", 0.6], ["dream outfit", 0.85], ["custom dress", 0.85], ["draw", 0.7], ["blueprint", 0.8], ["embroidery", 0.4], ["design banao", 0.85], ["naksha", 0.8], ["khaka", 0.8], ["ڈیزائن", 0.7], ["خاکہ", 0.85], ["اسکیچ", 0.9]] }, "hijab": { "module": "hijab_styling", "label": "Module 7 (Hijab & Modest Styling)", "kws": [["hijab", 0.9], ["modest", 0.8], ["draping", 0.8], ["drape", 0.7], ["scarf", 0.6], ["abaya", 0.5], ["حجاب", 0.9], ["اسکارف", 0.6], ["عبایا", 0.5], ["ڈریپ", 0.7]] }, "vendor": { "module": "tailor_discovery", "label": "Module 8 (Tailor Discovery)", "kws": [["tailor", 0.85], ["vendor", 0.8], ["boutique", 0.8], ["shop near", 0.75], ["near me", 0.6], ["stitch", 0.4], ["darzi", 0.9], ["درزی", 0.9], ["ٹیلر", 0.85], ["بوتیک", 0.8], ["قریب", 0.5]] }, "budget": { "module": "budget_optimizer", "label": "Module 5 (Budget Optimizer)", "kws": [["budget", 0.9], ["spend", 0.6], ["price range", 0.7], ["afford", 0.7], ["rupees", 0.6], ["pkr", 0.7], ["bajet", 0.9], ["paisay", 0.6], ["rupay", 0.6], ["sasta", 0.6], ["بجٹ", 0.9], ["روپے", 0.6], ["سستا", 0.6], ["قیمت", 0.5]] }, "skin_tone": { "module": "skin_tone", "label": "Module 5 (Skin Tone & Colour Palette)", "kws": [["skin tone", 0.92], ["undertone", 0.8], ["colors suit", 0.85], ["colours suit", 0.85], ["which color", 0.6], ["skin ka rang", 0.85], ["rang suit", 0.75], ["جلد کا رنگ", 0.9], ["اسکن ٹون", 0.92]] }, "body": { "module": "body_measurement", "label": "Module 2 (Body Measurements)", "kws": [["measurement", 0.85], ["body shape", 0.88], ["my size", 0.6], ["measure me", 0.88], ["naap", 0.85], ["ناپ", 0.85], ["باڈی شیپ", 0.88]] }, "mood": { "module": "mood_outfit", "label": "Module 5 (Mood-to-Outfit)", "kws": [["mood", 0.85], ["feeling", 0.5], ["i feel", 0.5], ["mood ke mutabiq", 0.9], ["موڈ", 0.85]] }, "style_dna": { "module": "style_dna", "label": "Module 5 (Style DNA)", "kws": [["style quiz", 0.92], ["style dna", 0.95], ["my style", 0.55], ["style persona", 0.9], ["اسٹائل کوئز", 0.92]] }, "brand": { "module": "brand_storefront", "label": "Module 9 (Designer Storefront)", "kws": [["khaadi", 0.85], ["sana safinaz", 0.85], ["zara shahjahan", 0.85], ["bonanza", 0.85], ["sapphire", 0.85], ["edenrobe", 0.85], ["gul ahmed", 0.85], ["maria b", 0.85], ["nishat", 0.85], ["alkaram", 0.85], ["brand", 0.7], ["storefront", 0.9], ["designer collection", 0.85], ["verified designer", 0.9], ["برانڈ", 0.8]] }, "outfit_search": { "module": "recommendation", "label": "Module 5 (Recommendation Engine)", "kws": [["show me", 0.5], ["looking for", 0.55], ["suggest", 0.6], ["recommend", 0.6], ["outfit", 0.6], ["dress for", 0.6], ["wedding", 0.5], ["eid", 0.5], ["party", 0.5], ["mehndi", 0.5], ["dikhao", 0.6], ["chahiye", 0.55], ["shadi", 0.5], ["چاہیے", 0.55], ["دکھائیں", 0.6], ["دکھاؤ", 0.6], ["شادی", 0.5], ["عید", 0.5], ["آؤٹ فٹ", 0.7]] }, "greeting": { "module": null, "label": "—", "kws": [["hi", 0.95], ["hello", 0.95], ["hey", 0.95], ["salam", 0.95], ["assalam", 0.95], ["assalam o alaikum", 0.98], ["السلام علیکم", 0.98], ["سلام", 0.9], ["ہیلو", 0.95]] } }, "GARMENTS": { "lehenga": ["lehenga", "lehnga", "lengha", "لہنگا", "لہنگے"], "gharara": ["gharara", "ghrara", "غرارہ"], "sharara": ["sharara", "شرارہ"], "shalwar kameez": ["shalwar kameez", "shalwar", "salwar", "kameez", "قمیض", "شلوار"], "saree": ["saree", "sari", "ساڑھی"], "gown": ["gown", "گاؤن"], "kurta": ["kurta", "kurti", "کرتا", "کرتی"], "dupatta": ["dupatta", "duppata", "dopatta", "dupata", "دوپٹہ", "دوپٹے"], "bridal wear": ["bridal wear", "bridal", "dulhan", "دلہن"], "frock": ["frock", "فراک"], "maxi": ["maxi", "میکسی"], "abaya": ["abaya", "عبایا"], "peplum": ["peplum"] }, "COLORS": { "red": ["red", "laal", "lal", "سرخ", "لال"], "blue": ["blue", "neela", "نیلا", "نیلی"], "green": ["green", "hara", "سبز", "ہرا"], "black": ["black", "kala", "کالا", "کالی"], "white": ["white", "safed", "سفید"], "pink": ["pink", "gulabi", "گلابی"], "gold": ["gold", "golden", "sunehri", "سنہری"], "maroon": ["maroon", "میرون"], "yellow": ["yellow", "peela", "پیلا", "پیلی"], "purple": ["purple", "jamni", "جامنی"], "orange": ["orange", "نارنجی"], "silver": ["silver", "chandi", "چاندی"], "navy": ["navy"], "peach": ["peach"], "turquoise": ["turquoise", "firozi", "فیروزی"] }, "FABRICS": { "lawn": ["lawn", "لان"], "chiffon": ["chiffon", "شیفون"], "silk": ["silk", "resham", "ریشم"], "organza": ["organza", "آرگنزا"], "cotton": ["cotton", "کاٹن"], "velvet": ["velvet", "مخمل"], "net": ["net"], "georgette": ["georgette", "جارجٹ"], "linen": ["linen", "لنن"], "chikankari": ["chikankari", "چکن کاری"] }, "BRANDS": ["khaadi", "sana safinaz", "zara shahjahan", "bonanza", "sapphire", "edenrobe", "gul ahmed", "maria b", "nishat", "alkaram"], "UR_NAMES": { "lehenga": "لہنگا", "gharara": "غرارہ", "sharara": "شرارہ", "shalwar kameez": "شلوار قمیض", "saree": "ساڑھی", "gown": "گاؤن", "kurta": "کرتا", "dupatta": "دوپٹہ", "bridal wear": "دلہن کا جوڑا", "frock": "فراک", "maxi": "میکسی", "abaya": "عبایا", "peplum": "پیپلم", "red": "سرخ", "blue": "نیلا", "green": "سبز", "black": "کالا", "white": "سفید", "pink": "گلابی", "gold": "سنہری", "maroon": "میرون", "yellow": "پیلا", "purple": "جامنی", "orange": "نارنجی", "silver": "چاندی", "navy": "نیوی", "peach": "پیچ", "turquoise": "فیروزی", "lawn": "لان", "chiffon": "شیفون", "silk": "ریشم", "organza": "آرگنزا", "cotton": "کاٹن", "velvet": "مخمل", "net": "نیٹ", "georgette": "جارجٹ", "linen": "لنن", "chikankari": "چکن کاری" }, "REPLIES": { "greeting": { "en": "Hi, I'm Glam Bot! Ask me about outfits, sketches, tailors, or hijab styling.", "roman": "Assalam o alaikum! Main Glam Bot hoon — outfits, sketch, darzi ya hijab styling ke baare mein poochiye.", "ur": "السلام علیکم! میں گلیم بوٹ ہوں — آؤٹ فٹ، اسکیچ، درزی یا حجاب اسٹائلنگ کے بارے میں پوچھیں۔" }, "clarify": { "en": "Just to be sure — would you like to try something on, get a sketch, find a tailor, or set a budget?", "roman": "Zara wazahat kar dein — try-on, sketch, darzi ya budget mein se kya chahiye?", "ur": "ذرا وضاحت کر دیں — ٹرائی آن، اسکیچ، درزی یا بجٹ میں سے کیا چاہیے؟" }, "try_on": { "en": "Routing to virtual try-on{d}. Upload or take a full-body photo to continue.", "roman": "Virtual try-on kholta hoon{d}. Full-body photo upload ya capture kijiye.", "ur": "ورچوئل ٹرائی آن کھول رہی ہوں{d}۔ پوری باڈی کی تصویر لیں یا اپ لوڈ کریں۔" }, "sketch": { "en": "Turning that into a tailor-ready sketch prompt{d}.", "roman": "Aap ki baat ko tailor-ready sketch prompt mein badal raha hoon{d}.", "ur": "آپ کی بات کو درزی کے لیے اسکیچ میں بدل رہی ہوں{d}۔" }, "hijab": { "en": "Pulling hijab draping styles that suit your face shape, skin tone and the occasion.", "roman": "Aap ke chehre, rang aur mauqe ke mutabiq hijab draping styles la raha hoon.", "ur": "آپ کے چہرے، رنگ اور موقع کے مطابق حجاب ڈریپنگ اسٹائلز لا رہی ہوں۔" }, "vendor": { "en": "Searching nearby tailors, ranked by distance and trust score.", "roman": "Qareeb ke darzi dhoond raha hoon — doori aur trust score ke hisaab se.", "ur": "قریبی درزی تلاش کر رہی ہوں — فاصلے اور ٹرسٹ اسکور کے مطابق۔" }, "budget_with": { "en": "Got it — building a spend plan around PKR {b:,} across garment, stitching, accessories and shoes.", "roman": "Theek hai — PKR {b:,} ka plan garment, stitching, accessories aur shoes mein banata hoon.", "ur": "ٹھیک ہے — PKR {b:,} کا پلان کپڑے، سلائی، ایکسیسریز اور جوتوں میں بنا رہی ہوں۔" }, "budget_ask": { "en": "Sure — what's your total budget in PKR?", "roman": "Zaroor — aap ka kul budget PKR mein kitna hai?", "ur": "ضرور — آپ کا کل بجٹ روپوں میں کتنا ہے؟" }, "skin_tone": { "en": "Let's find your tone — take a face photo in daylight and I'll build your colour palette.", "roman": "Chaliye aap ka skin tone dekhte hain — din ki roshni mein chehre ki photo lein.", "ur": "آپ کا اسکن ٹون دیکھتے ہیں — دن کی روشنی میں چہرے کی تصویر لیں۔" }, "body": { "en": "Opening body analysis — enter your height or take a full-body photo for measurements.", "roman": "Body analysis khol raha hoon — apna qad likhein ya full-body photo lein.", "ur": "باڈی اینالیسس کھول رہی ہوں — اپنا قد لکھیں یا پوری باڈی کی تصویر لیں۔" }, "mood": { "en": "Tell me your mood, occasion and season and I'll curate a complete look.", "roman": "Apna mood, mauqa aur season batayein, main poora look bana deta hoon.", "ur": "اپنا موڈ، موقع اور موسم بتائیں، میں مکمل لُک تیار کر دوں گی۔" }, "style_dna": { "en": "Starting your 5-question Style DNA quiz.", "roman": "Aap ka 5 sawalon ka Style DNA quiz shuru karta hoon.", "ur": "آپ کا 5 سوالوں کا اسٹائل ڈی این اے کوئز شروع کر رہی ہوں۔" }, "brand": { "en": "Opening the verified storefront{b}.", "roman": "Verified storefront khol raha hoon{b}.", "ur": "تصدیق شدہ اسٹور فرنٹ کھول رہی ہوں{b}۔" }, "outfit_search": { "en": "Here are curated looks{d} matching your request.", "roman": "Ye rahe aap ki request ke mutabiq curated looks{d}.", "ur": "یہ رہے آپ کی درخواست کے مطابق منتخب لُکس{d}۔" }, "image_query": { "en": "Got your photo — sending it to virtual try-on{d}.", "roman": "Photo mil gayi — virtual try-on mein bhej raha hoon{d}.", "ur": "تصویر مل گئی — ورچوئل ٹرائی آن میں بھیج رہی ہوں{d}۔" } }, "FABRIC_PROMPT": { "en": "Which fabric would you like — chiffon, silk, organza, or lawn?", "roman": "Kaun sa fabric chahiye — chiffon, silk, organza ya lawn?", "ur": "آپ کو کون سا کپڑا چاہیے — شیفون، ریشم، آرگنزا یا لان؟" }, "CHIPS": { "skin": { "en": "Analyze my skin tone", "roman": "Mera skin tone dekhein", "ur": "میرا اسکن ٹون دیکھیں", "text": "analyze my skin tone" }, "tailor": { "en": "Find local tailors", "roman": "Qareebi darzi dhoondein", "ur": "قریبی درزی تلاش کریں", "text": "find local tailors" }, "tryon": { "en": "Try something on", "roman": "Try-on karein", "ur": "ٹرائی آن کریں", "text": "I want to try something on" }, "budget": { "en": "Plan my budget", "roman": "Budget banayein", "ur": "بجٹ بنائیں", "text": "plan my budget" }, "sketch": { "en": "Design a dress", "roman": "Dress design karein", "ur": "ڈریس ڈیزائن کریں", "text": "I want to design a dress" }, "hijab": { "en": "Hijab styles", "roman": "Hijab styles", "ur": "حجاب اسٹائلز", "text": "hijab draping styles" }, "mood": { "en": "Mood-based look", "roman": "Mood ke mutabiq look", "ur": "موڈ کے مطابق لُک", "text": "mood based outfit" }, "brands": { "en": "Browse brands", "roman": "Brands dekhein", "ur": "برانڈز دیکھیں", "text": "show Khaadi storefront" }, "blue": { "en": "Same in blue", "roman": "Wohi blue mein", "ur": "وہی نیلے میں", "text": "show me the same in blue" }, "quiz": { "en": "Style DNA quiz", "roman": "Style DNA quiz", "ur": "اسٹائل کوئز", "text": "style dna quiz" } }, "CHIPS_BY_INTENT": { "null": ["skin", "tailor", "tryon", "budget"], "greeting": ["skin", "tailor", "tryon", "budget"], "clarify": ["tryon", "sketch", "tailor", "budget"], "outfit_search": ["blue", "tryon", "tailor", "budget"], "try_on": ["blue", "skin", "tailor", "budget"], "sketch": ["blue", "tailor", "budget", "tryon"], "hijab": ["skin", "tryon", "brands", "tailor"], "vendor": ["sketch", "budget", "tryon", "mood"], "budget": ["tailor", "brands", "mood", "tryon"], "skin_tone": ["mood", "brands", "tryon", "quiz"], "body": ["tryon", "skin", "tailor", "budget"], "mood": ["skin", "tailor", "budget", "tryon"], "style_dna": ["mood", "skin", "brands", "tryon"], "brand": ["tryon", "budget", "hijab", "tailor"] }, "CONSENT": { "voice": { "en": "To understand your Urdu or English request, FitCheck sends your voice recording (up to 30 seconds) to our server for transcription. The recording is deleted as soon as it is converted to text and is never saved. You can withdraw this consent at any time in Profile > Privacy.", "ur": "آپ کی اردو یا انگلش درخواست سمجھنے کے لیے فٹ چیک آپ کی آواز (زیادہ سے زیادہ 30 سیکنڈ) ٹرانسکرپشن کے لیے سرور کو بھیجتا ہے۔ ٹیکسٹ بنتے ہی ریکارڈنگ حذف ہو جاتی ہے اور محفوظ نہیں کی جاتی۔ آپ کسی بھی وقت پروفائل > پرائیویسی میں رضامندی واپس لے سکتی ہیں۔" }, "image": { "en": "To style your photo, FitCheck sends it securely to our server for analysis. It is processed temporarily and deleted when your session ends unless you choose to save it. Saved photos are encrypted. You can withdraw consent or delete saved media in Profile > Privacy.", "ur": "آپ کی تصویر کو اسٹائل کرنے کے لیے فٹ چیک اسے محفوظ طریقے سے سرور کو بھیجتا ہے۔ تصویر عارضی طور پر پروسیس ہوتی ہے اور سیشن ختم ہوتے ہی حذف ہو جاتی ہے، جب تک آپ اسے محفوظ نہ کریں۔ محفوظ تصاویر انکرپٹ ہوتی ہیں۔ پروفائل > پرائیویسی میں رضامندی واپس لی جا سکتی ہے۔" } }, "ROMAN_HINTS": ["aap", "bajet", "banao", "chahie", "chahiye", "darzi", "dikha", "dikhao", "hai", "hain", "isi", "ka", "kahan", "kaise", "kapray", "kapre", "karo", "ke", "khaka", "ki", "kijiye", "ko", "kya", "liye", "main", "mein", "mera", "meri", "mujhe", "naksha", "paisay", "par", "pe", "pehen", "pehn", "rang", "rupay", "sasta", "shadi", "wahi", "wala", "wali", "wohi"], "FOLLOWUP": "\\b(same|that one|it too|also|isi|wohi|wahi|us mein|us me)\\b|وہی|اسی", "THRESHOLD": 0.7, "MAX_CHARS": 500, "MAX_VOICE": 30 };
       const SHELL = '<div class="fc-m4"><div class="appbar">      <button class="circle-btn" data-r="btn-history" title="Chat history">☰</button>      <div class="brand"><b><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#55554F" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7a2 2 0 1 0-2-2"/><path d="M12 7v2l9 6a1.3 1.3 0 0 1-.7 2.4H3.7A1.3 1.3 0 0 1 3 15l9-6"/></svg>Glam Bot</b><small>AI FASHION STYLIST</small></div>      <div class="seg" data-r="seg-lang"><button data-v="en" class="on">EN</button><button data-v="ur">اردو</button></div>    </div>    <div class="chat" data-r="chat" aria-live="polite"></div>    <div class="chips" data-r="chips"></div>    <div class="pending" data-r="pending" style="display:none"></div>    <div class="counter" data-r="counter"></div>    <div class="compose" data-r="compose">      <button class="icon-btn" data-r="btn-plus" title="Attach photo" aria-label="Attach photo">＋</button>      <input data-r="input" type="text" autocomplete="off" />      <button class="icon-btn" data-r="btn-mic" title="Voice" aria-label="Voice input">🎙</button>      <button class="send-btn" data-r="btn-send" aria-label="Send">➤</button>    </div><div data-r="layer"></div></div>';
             function mountImpl(container, host) {
         host = host || {};
@@ -201,7 +201,9 @@
           backend: 'Cannot reach Glam Bot. Make sure the backend is running (uvicorn main:app).', tooShort: 'Recording was too short.',
           copy: 'Copy', edit: 'Edit', delConfirm: 'Delete this conversation and all its messages?', empty: 'No conversations yet.',
           voiceNote: 'Record a voice note', voiceAttached: 'Voice note attached — add more or press Send.', noMic: 'No microphone found.',
-          removeVoice: 'Remove voice note', removePhoto: 'Remove photo'
+          removeVoice: 'Remove voice note', removePhoto: 'Remove photo',
+          attachAudio: 'Attach an audio file', audioTooLong: 'Audio must be shorter than 2 minutes.', pasted: 'Photo pasted — add text or press Send.',
+          sendFail: 'Something went wrong while replying. Please try again.', dropHere: 'Drop a photo or audio file'
         });
         Object.assign(UI.ur, {
           transcribing: 'آپ کی آواز کو ٹیکسٹ میں بدلا جا رہا ہے…', noSpeech: 'کچھ سنائی نہیں دیا — دوبارہ کوشش کریں۔',
@@ -210,7 +212,9 @@
           backend: 'گلیم بوٹ سے رابطہ نہیں ہو سکا۔ بیک اینڈ چلائیں۔', tooShort: 'ریکارڈنگ بہت مختصر تھی۔',
           copy: 'کاپی', edit: 'ترمیم', delConfirm: 'کیا یہ گفتگو اور اس کے تمام پیغامات حذف کر دیں؟', empty: 'ابھی کوئی گفتگو نہیں۔',
           voiceNote: 'وائس نوٹ ریکارڈ کریں', voiceAttached: 'وائس نوٹ شامل ہو گیا — مزید لکھیں یا بھیجیں۔', noMic: 'مائیکروفون نہیں ملا۔',
-          removeVoice: 'وائس نوٹ ہٹائیں', removePhoto: 'تصویر ہٹائیں'
+          removeVoice: 'وائس نوٹ ہٹائیں', removePhoto: 'تصویر ہٹائیں',
+          attachAudio: 'آڈیو فائل شامل کریں', audioTooLong: 'آڈیو 2 منٹ سے کم ہونی چاہیے۔', pasted: 'تصویر پیسٹ ہو گئی — لکھیں یا بھیجیں۔',
+          sendFail: 'جواب دیتے وقت مسئلہ پیش آیا۔ دوبارہ کوشش کریں۔', dropHere: 'تصویر یا آڈیو فائل یہاں چھوڑیں'
         });
 
         // ============================================================ state
@@ -309,7 +313,8 @@
           }
           let extra = '';
           if (m.role === 'bot' && m.module && !m.streaming) {
-            extra = `<div class="route-card" data-mod="${esc(m.module)}"><div class="ic">${ROUTE_ICON[m.module] || '✦'}</div><div class="t">${esc(MODULE_LABEL[m.module] || m.module)}</div><div class="go">${esc(t('open'))} →</div></div>`;
+            extra = String(m.module).split(',').filter(Boolean).map((mod) =>
+              `<div class="route-card" data-mod="${esc(mod)}"><div class="ic">${ROUTE_ICON[mod] || '✦'}</div><div class="t">${esc(MODULE_LABEL[mod] || mod)}</div><div class="go">${esc(t('open'))} →</div></div>`).join('');
           }
           return `<div class="bubble ${urdu ? 'urdu' : ''}" dir="auto">${inner}${extra}</div>`;
         }
@@ -348,7 +353,7 @@
               row.onclick = (e) => { if (!e.target.closest('a,.route-card,button')) show(true); };
             }
           }
-          row.querySelectorAll('.route-card').forEach((c) => c.addEventListener('click', () => navigate(m)));
+          row.querySelectorAll('.route-card').forEach((c) => c.addEventListener('click', () => navigate(m, c.dataset.mod)));
         }
 
         const nearBottom = () => { const c = $('chat'); return c.scrollHeight - c.scrollTop - c.clientHeight < 120; };
@@ -368,10 +373,22 @@
           if (stick) $('chat').scrollTop = $('chat').scrollHeight;
         }
 
-        function navigate(m) {
-          const payload = { intent: m.intent, entities: extractEntities(m.userText || ''), text: m.userText || '', image: m.imgSrc || null };
-          if (host.onNavigate) host.onNavigate(m.module, payload);
-          else toast('Hand-off to ' + (MODULE_LABEL[m.module] || m.module) + ' (host app not connected)');
+        // Hand-off to another module. The host app receives everything the next module needs:
+        //   sketchImage    absolute URL of the sketch Glam Bot drew (or null)
+        //   sketchPrompt   the English description the sketch was drawn from (Module 6 can continue from it)
+        //   referencePhoto absolute URL of the photo the user shared earlier in this chat (or null)
+        function navigate(m, mod) {
+          mod = mod || String(m.module || '').split(',')[0];
+          const all = Array.from(msgs.values());
+          const upTo = all.slice(0, all.indexOf(m) >= 0 ? all.indexOf(m) : all.length);
+          const photoMsg = upTo.reverse().find((x) => x.role === 'user' && x.imgSrc);
+          const payload = {
+            module: mod, intent: m.intent, text: m.userText || '', entities: extractEntities(m.userText || ''),
+            sketchImage: m.imgSrc || null, sketchPrompt: m.sketchPrompt || null,
+            referencePhoto: photoMsg ? photoMsg.imgSrc : null, image: m.imgSrc || (photoMsg && photoMsg.imgSrc) || null
+          };
+          if (host.onNavigate) host.onNavigate(mod, payload);
+          else toast('Hand-off to ' + (MODULE_LABEL[mod] || mod) + ' (host app not connected)');
         }
         function renderChips(chips) {
           $('chips').innerHTML = (chips || []).slice(0, 4).map((c) => `<button class="chip ${uiLang === 'ur' || isUrdu(c.label) ? 'urdu' : ''}" data-t="${esc(c.text)}">✦ ${esc(c.label)}</button>`).join('');
@@ -388,7 +405,8 @@
         // ============================================================ threads
         function toDisplay(r) {
           return {
-            id: r.id, role: r.role, text: r.content, intent: r.intent, module: r.module,
+            id: r.id, role: r.role, intent: r.intent, module: r.module, sketchPrompt: r.sketch_prompt || null,
+            text: r.intent === 'greeting' ? D.REPLIES.greeting[uiLang === 'ur' ? 'ur' : 'en'] : r.content,
             imgSrc: mediaUrl(r.image_url), ts: Date.parse(r.created_at)
           };
         }
@@ -555,6 +573,7 @@
                 const old = bm.id;
                 Object.assign(bm, {
                   id: ev.bot_message_id, text: ev.reply || bm.text, intent: ev.intent, module: ev.routed_module,
+                  sketchPrompt: ev.sketch_prompt || null,
                   imgSrc: mediaUrl(ev.image_url) || bm.imgSrc, streaming: false, sketchPending: false
                 });
                 updateRow(botRow, bm, old);
@@ -567,10 +586,17 @@
             if (bm.streaming) { bm.streaming = false; bm.sketchPending = false; updateRow(botRow, bm); }
           } catch (error) {
             console.error('Message sending failed:', error);
-            botRow.remove(); msgs.delete(bm.id);
-            toast(error.status ? (error.message || t('backend')) : t('backend'), 3500);
-            if (!String(um.id).startsWith('tmp-')) { /* user message was saved */ }
-            else if (!edit) { userRow.remove(); setInput(typed); pendingImg = img; pendingVoice = voice; renderPending(); }
+            const why = error.status ? (error.message || t('backend')) : t('backend');
+            if (String(um.id).startsWith('tmp-') && !edit) {
+              // the server never accepted the message: take it back so the user can resend
+              botRow.remove(); userRow.remove(); msgs.delete(bm.id); msgs.delete(um.id);
+              setInput(typed); pendingImg = img; pendingVoice = voice; renderPending();
+            } else {
+              bm.streaming = false; bm.sketchPending = false; bm.intent = 'error'; bm.module = null;
+              bm.text = (bm.text ? bm.text + '\n\n' : '') + '⚠ ' + t('sendFail') + ' (' + why + ')';
+              updateRow(botRow, bm);
+            }
+            toast(why, 4500);
           } finally {
             busy = false; $('btn-send').disabled = false; $('input').focus();
           }
@@ -631,7 +657,7 @@
           if (busy) return;
           if (!(await askConsent('image'))) return;
           openLayer(`<div class="overlay" data-r="ov"><div class="sheet" dir="${uiLang === 'ur' ? 'rtl' : 'ltr'}"><h3>${esc(t('attach'))}</h3>
-            <div class="opt" data-r="o-cam"><div class="ic">📷</div>${esc(t('camera'))}</div><div class="opt" data-r="o-file"><div class="ic">🖼</div>${esc(t('gallery'))}</div><div class="opt" data-r="o-voice"><div class="ic">🎙</div>${esc(t('voiceNote'))}</div><button class="btn ghost" data-r="o-x">${esc(t('cancel'))}</button></div></div>`);
+            <div class="opt" data-r="o-cam"><div class="ic">📷</div>${esc(t('camera'))}</div><div class="opt" data-r="o-file"><div class="ic">🖼</div>${esc(t('gallery'))}</div><div class="opt" data-r="o-voice"><div class="ic">🎙</div>${esc(t('attachAudio'))}</div><button class="btn ghost" data-r="o-x">${esc(t('cancel'))}</button></div></div>`);
           $('o-x').onclick = closeLayer;
           $('ov').onclick = (e) => { if (e.target.dataset.r === 'ov') closeLayer(); };
           $('o-file').onclick = () => {
@@ -648,8 +674,38 @@
           $('o-voice').onclick = async () => {
             closeLayer();
             if (!(await askConsent('voice'))) return;
-            if (navigator.mediaDevices && window.MediaRecorder) startRecording(true); else toast(t('noVoice'));
+            const f = document.createElement('input'); f.type = 'file';
+            f.accept = 'audio/*,.mp3,.m4a,.wav,.ogg,.opus,.webm,.aac,.amr,.3gp';
+            f.onchange = () => {
+              const file = f.files[0]; if (!file) return;
+              if (file.size > 15 * 1024 * 1024) { toast(t('audioTooLong')); return; }
+              runTranscription(file, file.name, true);
+            };
+            f.click();
           };
+        });
+
+        async function acceptImageFile(file) {
+          if (!file || !/^image\//.test(file.type)) return;
+          if (file.size > 10 * 1024 * 1024) { toast('Photo must not exceed 10 MB.'); return; }
+          if (!(await askConsent('image'))) return;
+          const rd = new FileReader(); rd.onload = (ev) => shrinkImage(ev.target.result, (d) => { setPending(d); toast(t('pasted'), 2500); }); rd.readAsDataURL(file);
+        }
+        $('input').addEventListener('paste', (e) => {
+          const items = e.clipboardData && e.clipboardData.items ? Array.from(e.clipboardData.items) : [];
+          const it = items.find((i) => i.kind === 'file' && /^image\//.test(i.type));
+          if (!it) return;                       // normal text paste is untouched
+          e.preventDefault(); acceptImageFile(it.getAsFile());
+        });
+        root.addEventListener('dragover', (e) => { if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) e.preventDefault(); });
+        root.addEventListener('drop', async (e) => {
+          const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+          if (!file) return;
+          e.preventDefault();
+          if (/^image\//.test(file.type)) acceptImageFile(file);
+          else if (/^audio\//.test(file.type) || /\.(mp3|m4a|wav|ogg|opus|webm|aac)$/i.test(file.name)) {
+            if (await askConsent('voice')) runTranscription(file, file.name, true);
+          }
         });
 
         let camStream = null, camFacing = 'user';
@@ -704,27 +760,57 @@
           recording = true; micUI(true); toast(t('listening'), 3000);
           recTimer = setTimeout(stopVoice, D.MAX_VOICE * 1000);
         }
+        // Browser-side conversion to 16 kHz mono WAV: the server then needs no audio decoder at all.
+        async function toWav16k(blob) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC || !window.OfflineAudioContext) return null;
+          const ctx = new AC();
+          try {
+            const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
+            const sr = 16000, len = Math.max(1, Math.ceil(buf.duration * sr));
+            const off = new OfflineAudioContext(1, len, sr);
+            const src = off.createBufferSource(); src.buffer = buf; src.connect(off.destination); src.start();
+            const pcm = (await off.startRendering()).getChannelData(0);
+            const wav = new ArrayBuffer(44 + pcm.length * 2), v = new DataView(wav);
+            const str = (o, x) => { for (let i = 0; i < x.length; i++) v.setUint8(o + i, x.charCodeAt(i)); };
+            str(0, 'RIFF'); v.setUint32(4, 36 + pcm.length * 2, true); str(8, 'WAVE'); str(12, 'fmt ');
+            v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, sr, true);
+            v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, pcm.length * 2, true);
+            for (let i = 0; i < pcm.length; i++) { const x = Math.max(-1, Math.min(1, pcm[i])); v.setInt16(44 + i * 2, x < 0 ? x * 0x8000 : x * 0x7fff, true); }
+            return { blob: new Blob([wav], { type: 'audio/wav' }), seconds: buf.duration };
+          } catch (e) { console.warn('Audio conversion failed, sending original:', e); return null; }
+          finally { try { ctx.close(); } catch (e) { } }
+        }
+
+        // attach = true: keep the transcript as a pending voice note (sent together with photo/text)
+        async function runTranscription(blob, filename, attach) {
+          transcribing = true; $('btn-mic').disabled = true; $('btn-mic').style.opacity = '.5';
+          toast(t('transcribing'), 600000);
+          try {
+            const wav = await toWav16k(blob);
+            if (wav && wav.seconds > 120) { toast(t('audioTooLong'), 4000); return; }
+            const fd = new FormData();
+            fd.append('audio', wav ? wav.blob : blob, wav ? 'voice.wav' : filename);
+            fd.append('language', uiLang); fd.append('user_id', userId);
+            const r = await apiFetch('/transcribe', { method: 'POST', body: fd });
+            const old = root.querySelector('.toast'); if (old) old.remove();
+            const said = (r.text || '').trim();
+            if (!said) toast(t('noSpeech'));
+            else if (attach) { pendingVoice = { text: said }; renderPending(); toast(t('voiceAttached'), 3000); $('input').focus(); }
+            else await send(undefined, { voice: true, voiceText: said });
+          } catch (e) {
+            console.error('Transcription failed:', e);
+            toast(e.status ? e.message : t('backend'), 7000);
+          } finally { transcribing = false; $('btn-mic').disabled = false; $('btn-mic').style.opacity = ''; }
+        }
+
         async function onRecordingStop() {
           if (recStream) { recStream.getTracks().forEach((x) => x.stop()); recStream = null; }
           const type = (mediaRec && mediaRec.mimeType) || 'audio/webm';
           const blob = new Blob(recChunks, { type });
           if (blob.size < 2000) { toast(t('tooShort')); return; }
           const ext = type.includes('mp4') ? 'm4a' : type.includes('ogg') ? 'ogg' : 'webm';
-          const fd = new FormData();
-          fd.append('audio', blob, 'voice.' + ext); fd.append('language', uiLang); fd.append('user_id', userId);
-          transcribing = true; $('btn-mic').disabled = true; $('btn-mic').style.opacity = '.5';
-          toast(t('transcribing'), 600000);
-          try {
-            const r = await apiFetch('/transcribe', { method: 'POST', body: fd });
-            const old = root.querySelector('.toast'); if (old) old.remove();
-            const said = (r.text || '').trim();
-            if (!said) toast(t('noSpeech'));
-            else if (recAttach) { pendingVoice = { text: said }; renderPending(); toast(t('voiceAttached'), 3000); $('input').focus(); }
-            else await send(undefined, { voice: true, voiceText: said });
-          } catch (e) {
-            console.error('Transcription failed:', e);
-            toast(e.status ? e.message : t('backend'), 6000);
-          } finally { transcribing = false; $('btn-mic').disabled = false; $('btn-mic').style.opacity = ''; }
+          await runTranscription(blob, 'voice.' + ext, recAttach);
         }
         function browserVoice() {
           rec = new SR(); rec.lang = uiLang === 'ur' ? 'ur-PK' : 'en-US'; rec.interimResults = false; rec.continuous = false;
