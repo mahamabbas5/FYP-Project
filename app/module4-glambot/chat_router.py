@@ -21,7 +21,9 @@ import base64
 import io
 import json
 import os
+import re
 import tempfile
+import time
 import uuid
 from datetime import datetime, timedelta
 from typing import Optional
@@ -55,7 +57,10 @@ print(f"[glambot] database: {_db_url.host} / {_db_url.database}")
 
 MEDIA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "media")
 UPLOAD_DIR = os.path.join(MEDIA_DIR, "uploads")
+VOICE_DIR = os.path.join(MEDIA_DIR, "voice")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
+os.makedirs(VOICE_DIR, exist_ok=True)
+VOICE_URL_RE = re.compile(r"^/media/voice/[0-9a-f]{32}\.[a-z0-9]{2,5}$")
 
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 MAX_AUDIO_BYTES = 15 * 1024 * 1024
@@ -67,6 +72,8 @@ with engine.begin() as conn:
     conn.execute(sql_text("ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS branch_id VARCHAR"))
     conn.execute(sql_text("ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS image_url VARCHAR"))
     conn.execute(sql_text("ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS sketch_prompt TEXT"))
+    conn.execute(sql_text("ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS audio_url VARCHAR"))
+    conn.execute(sql_text("ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS audio_meta TEXT"))
     conn.execute(sql_text("ALTER TABLE chat_threads ADD COLUMN IF NOT EXISTS active_branch_id VARCHAR"))
     # Older conversations: give each a default branch and link its messages to it
     conn.execute(sql_text("""
@@ -185,6 +192,44 @@ def _b64_from_url(url, max_px=896):
         return None
 
 
+def _clean_audio(audio_url, audio_meta):
+    """Accept only voice notes this server saved; keep only seconds + waveform peaks from the metadata."""
+    audio_url = (audio_url or "").strip()
+    if not audio_url or not VOICE_URL_RE.match(audio_url) \
+            or not os.path.exists(os.path.join(MEDIA_DIR, audio_url[len("/media/"):])):
+        return None, None
+    meta = None
+    try:
+        raw = json.loads(audio_meta or "{}")
+        meta = json.dumps({"seconds": round(float(raw.get("seconds", 0)), 1),
+                           "peaks": [int(max(0, min(100, x))) for x in (raw.get("peaks") or [])[:64]]})
+    except Exception:
+        meta = None
+    return audio_url, meta
+
+
+def _remove_media(url):
+    if url and url.startswith("/media/"):
+        try:
+            os.remove(os.path.join(MEDIA_DIR, url[len("/media/"):].replace("/", os.sep)))
+        except OSError:
+            pass
+
+
+def cleanup_orphan_voice(max_age_hours=6):
+    """Voice files that were recorded but never sent (removed from the attachment bar) are deleted."""
+    try:
+        with engine.connect() as c:
+            used = {r[0] for r in c.execute(sql_text("SELECT audio_url FROM chat_messages WHERE audio_url IS NOT NULL"))}
+        cutoff = time.time() - max_age_hours * 3600
+        for name in os.listdir(VOICE_DIR):
+            path = os.path.join(VOICE_DIR, name)
+            if f"/media/voice/{name}" not in used and os.path.getmtime(path) < cutoff:
+                os.remove(path)
+    except Exception as exc:
+        print("[glambot] voice cleanup skipped:", exc)
+
+
 def _ndjson(obj):
     return json.dumps(obj, ensure_ascii=False) + "\n"
 
@@ -296,18 +341,15 @@ async def delete_thread(user_id: str, thread_id: str, db=Depends(get_db)):
                                                  ChatThread.user_id == user_id)).scalar_one_or_none()
     if not thread:
         raise HTTPException(status_code=404, detail="Conversation not found")
-    rows = db.execute(select(ChatMessage.image_url).where(ChatMessage.thread_id == thread_id,
-                                                          ChatMessage.user_id == user_id)).all()
+    rows = db.execute(select(ChatMessage.image_url, ChatMessage.audio_url).where(
+        ChatMessage.thread_id == thread_id, ChatMessage.user_id == user_id)).all()
     db.execute(delete(ChatMessage).where(ChatMessage.thread_id == thread_id, ChatMessage.user_id == user_id))
     db.execute(delete(ChatBranch).where(ChatBranch.thread_id == thread_id, ChatBranch.user_id == user_id))
     db.delete(thread)
     db.commit()
-    for (url,) in rows:                      # remove the chat's photos and sketches from disk
-        if url and url.startswith("/media/"):
-            try:
-                os.remove(os.path.join(MEDIA_DIR, url[len("/media/"):].replace("/", os.sep)))
-            except OSError:
-                pass
+    for img_url, aud_url in rows:            # remove the chat's photos, sketches and voice notes from disk
+        _remove_media(img_url)
+        _remove_media(aud_url)
     return {"message": "Conversation deleted successfully", "id": thread_id}
 
 
@@ -317,15 +359,17 @@ async def get_history(user_id: str, thread_id: str, limit: int = 200, db=Depends
     rows = _branch_rows(db, user_id, thread_id, thread.active_branch_id, limit)
     return [{"id": str(r.id), "role": r.role, "content": r.content, "intent": r.intent,
              "module": r.routed_module, "engine": r.engine, "image_url": r.image_url,
-             "sketch_prompt": r.sketch_prompt,
+             "sketch_prompt": r.sketch_prompt, "audio_url": r.audio_url,
+             "audio_meta": json.loads(r.audio_meta) if r.audio_meta else None,
              "created_at": r.created_at.isoformat()} for r in rows]
 
 
 # ------------------------------------------------------------------ send a message
-async def _prepare_message(text, thread_id, language, user_id, image):
+async def _prepare_message(text, thread_id, language, user_id, image, audio_url="", audio_meta=""):
     text = (text or "").strip()[:MAX_TEXT]
     image_url, image_b64 = await _save_upload(image)
-    if not text and not image_url:
+    audio_url, audio_meta = _clean_audio(audio_url, audio_meta)
+    if not text and not image_url and not audio_url:
         raise HTTPException(status_code=400, detail="Message is empty")
     db = SessionLocal()
     try:
@@ -335,14 +379,14 @@ async def _prepare_message(text, thread_id, language, user_id, image):
         history, last_sketch = _llm_history(rows)
         ref_url = _recent_photo_url(rows)
         um = ChatMessage(user_id=user_id, thread_id=thread_id, branch_id=branch_id, role="user",
-                         content=text, image_url=image_url)
+                         content=text, image_url=image_url, audio_url=audio_url, audio_meta=audio_meta)
         db.add(um)
         if thread.title == "New Chat":
             thread.title = (text[:32] + ("…" if len(text) > 32 else "")) if text else "Photo"
         thread.updated_at = datetime.utcnow()
         db.commit()
         meta = {"type": "meta", "user_message_id": str(um.id), "user_image_url": image_url,
-                "title": thread.title, "branch_id": branch_id}
+                "user_audio_url": audio_url, "title": thread.title, "branch_id": branch_id}
     finally:
         db.close()
     return dict(user_id=user_id, thread_id=thread_id, branch_id=branch_id, text=text, image_b64=image_b64,
@@ -352,15 +396,17 @@ async def _prepare_message(text, thread_id, language, user_id, image):
 
 @router.post("/message/stream")
 async def send_message_stream(text: str = Form(""), thread_id: str = Form(...), language: str = Form("en"),
-                              user_id: str = Depends(get_current_user), image: UploadFile = File(None)):
-    args = await _prepare_message(text, thread_id, language, user_id, image)
+                              user_id: str = Depends(get_current_user), image: UploadFile = File(None),
+                              audio_url: str = Form(""), audio_meta: str = Form("")):
+    args = await _prepare_message(text, thread_id, language, user_id, image, audio_url, audio_meta)
     return _streaming(_reply_events(**args))
 
 
 @router.post("/message")
 async def send_message(text: str = Form(""), thread_id: str = Form(...), language: str = Form("en"),
-                       user_id: str = Depends(get_current_user), image: UploadFile = File(None)):
-    args = await _prepare_message(text, thread_id, language, user_id, image)
+                       user_id: str = Depends(get_current_user), image: UploadFile = File(None),
+                       audio_url: str = Form(""), audio_meta: str = Form("")):
+    args = await _prepare_message(text, thread_id, language, user_id, image, audio_url, audio_meta)
     return await run_in_threadpool(_collect, _reply_events(**args))
 
 
@@ -380,7 +426,7 @@ async def _prepare_edit(message_id, new_text, thread_id, language, user_id):
             ChatMessage.branch_id == old_branch, ChatMessage.role == "user")).scalar_one_or_none()
         if not original:
             raise HTTPException(status_code=404, detail="Original prompt not found")
-        if not new_text and not original.image_url:
+        if not new_text and not original.image_url and not original.audio_url:
             raise HTTPException(status_code=400, detail="Edited message cannot be empty")
 
         versions = db.execute(select(ChatBranch).where(ChatBranch.thread_id == thread_id)).scalars().all()
@@ -396,9 +442,11 @@ async def _prepare_edit(message_id, new_text, thread_id, language, user_id):
         for m in earlier:
             db.add(ChatMessage(user_id=user_id, thread_id=thread_id, branch_id=new_branch.id, role=m.role,
                                content=m.content, intent=m.intent, routed_module=m.routed_module,
-                               engine=m.engine, image_url=m.image_url, created_at=m.created_at))
+                               engine=m.engine, image_url=m.image_url, sketch_prompt=m.sketch_prompt,
+                               audio_url=m.audio_url, audio_meta=m.audio_meta, created_at=m.created_at))
         edited = ChatMessage(user_id=user_id, thread_id=thread_id, branch_id=new_branch.id, role="user",
-                             content=new_text, image_url=original.image_url)   # keep the photo if there was one
+                             content=new_text, image_url=original.image_url,       # keep photo / voice note
+                             audio_url=original.audio_url, audio_meta=original.audio_meta)
         db.add(edited)
         history, last_sketch = _llm_history(earlier)
         ref_url = original.image_url or _recent_photo_url(earlier)
@@ -407,6 +455,7 @@ async def _prepare_edit(message_id, new_text, thread_id, language, user_id):
         db.commit()
 
         meta = {"type": "meta", "user_message_id": str(edited.id), "user_image_url": original.image_url,
+                "user_audio_url": original.audio_url,
                 "branch_id": new_branch.id, "version_number": new_branch.version_number,
                 "edited_message_id": str(edited.id), "title": thread.title}
         image_b64 = _b64_from_url(original.image_url)
@@ -486,22 +535,25 @@ async def transcribe_voice(audio: UploadFile = File(...), language: str = Form("
         raise HTTPException(status_code=400, detail="Empty recording")
     if len(data) > MAX_AUDIO_BYTES:
         raise HTTPException(status_code=413, detail="Recording too long")
-    suffix = os.path.splitext(audio.filename or "")[1] or ".webm"
-    fd, path = tempfile.mkstemp(suffix=suffix)
+    ext = ".wav" if data[:4] == b"RIFF" else (os.path.splitext(audio.filename or "")[1].lower() or ".webm")
+    if not re.fullmatch(r"\.[a-z0-9]{2,5}", ext):
+        ext = ".webm"
+    name = f"{uuid.uuid4().hex}{ext}"
+    path = os.path.join(VOICE_DIR, name)
+    with open(path, "wb") as f:
+        f.write(data)
     try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
         result = await run_in_threadpool(voice_service.transcribe, path, language)
     except voice_service.VoiceUnavailable as exc:
+        _remove_media(f"/media/voice/{name}")
         raise HTTPException(status_code=503, detail=str(exc))
     except ValueError as exc:
+        _remove_media(f"/media/voice/{name}")
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
+        _remove_media(f"/media/voice/{name}")
         import traceback; traceback.print_exc()
         raise HTTPException(status_code=500, detail=f"Voice error: {exc}")
-    finally:
-        try:
-            os.remove(path)                  # the recording is never kept
-        except OSError:
-            pass
+    result["audio_url"] = f"/media/voice/{name}"
+    result["audio_meta"] = {"seconds": result.get("duration", 0), "peaks": result.pop("peaks", [])}
     return result

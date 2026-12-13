@@ -203,7 +203,11 @@
           voiceNote: 'Record a voice note', voiceAttached: 'Voice note attached — add more or press Send.', noMic: 'No microphone found.',
           removeVoice: 'Remove voice note', removePhoto: 'Remove photo',
           attachAudio: 'Attach an audio file', audioTooLong: 'Audio must be shorter than 2 minutes.', pasted: 'Photo pasted — add text or press Send.',
-          sendFail: 'Something went wrong while replying. Please try again.', dropHere: 'Drop a photo or audio file'
+          sendFail: 'Something went wrong while replying. Please try again.', dropHere: 'Drop a photo or audio file',
+          unsupported: 'This file type is not supported. Please attach a photo (JPG, PNG, WEBP) or an audio file.',
+          voiceReview: 'Voice note ready. Check the text below, edit it if needed, then press Send.',
+          voiceLow: "I'm not sure I heard that clearly. Please check and fix the text below before sending.",
+          needText: 'Keep or write some text with the voice note so I can understand it.', playFail: 'Could not play the voice note.'
         });
         Object.assign(UI.ur, {
           transcribing: 'آپ کی آواز کو ٹیکسٹ میں بدلا جا رہا ہے…', noSpeech: 'کچھ سنائی نہیں دیا — دوبارہ کوشش کریں۔',
@@ -214,7 +218,11 @@
           voiceNote: 'وائس نوٹ ریکارڈ کریں', voiceAttached: 'وائس نوٹ شامل ہو گیا — مزید لکھیں یا بھیجیں۔', noMic: 'مائیکروفون نہیں ملا۔',
           removeVoice: 'وائس نوٹ ہٹائیں', removePhoto: 'تصویر ہٹائیں',
           attachAudio: 'آڈیو فائل شامل کریں', audioTooLong: 'آڈیو 2 منٹ سے کم ہونی چاہیے۔', pasted: 'تصویر پیسٹ ہو گئی — لکھیں یا بھیجیں۔',
-          sendFail: 'جواب دیتے وقت مسئلہ پیش آیا۔ دوبارہ کوشش کریں۔', dropHere: 'تصویر یا آڈیو فائل یہاں چھوڑیں'
+          sendFail: 'جواب دیتے وقت مسئلہ پیش آیا۔ دوبارہ کوشش کریں۔', dropHere: 'تصویر یا آڈیو فائل یہاں چھوڑیں',
+          unsupported: 'یہ فائل قسم تعاون یافتہ نہیں۔ براہ کرم تصویر (JPG، PNG، WEBP) یا آڈیو فائل شامل کریں۔',
+          voiceReview: 'وائس نوٹ تیار ہے۔ نیچے متن دیکھیں، ضرورت ہو تو درست کریں، پھر بھیجیں۔',
+          voiceLow: 'مجھے آواز واضح سنائی نہیں دی۔ بھیجنے سے پہلے نیچے کا متن دیکھ کر درست کریں۔',
+          needText: 'وائس نوٹ کے ساتھ کچھ متن رہنے دیں یا لکھیں تاکہ میں سمجھ سکوں۔', playFail: 'وائس نوٹ نہیں چلایا جا سکا۔'
         });
 
         // ============================================================ state
@@ -287,6 +295,39 @@
           $('input').dir = 'auto';
         }
 
+        // ============================================================ voice-note bubble
+        const fmtDur = (sec) => { sec = Math.max(0, Math.round(sec || 0)); return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); };
+        function fakePeaks(seed) {                       // fallback when a note has no stored waveform
+          let h = 0; for (const c of String(seed)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+          const out = []; for (let i = 0; i < 36; i++) { h = (h * 1664525 + 1013904223) >>> 0; out.push(15 + (h >>> 8) % 70); }
+          return out;
+        }
+        function vnHTML(src, meta, variant) {
+          const peaks = meta && meta.peaks && meta.peaks.length ? meta.peaks : fakePeaks(src);
+          const bars = peaks.map((p) => `<i style="display:block;flex:1;min-width:2px;max-width:4px;border-radius:2px;background:currentColor;opacity:.4;height:${Math.max(4, Math.round(p * 0.28))}px"></i>`).join('');
+          const btn = variant === 'light' ? 'background:#55554F;color:#fff' : 'background:rgba(255,255,255,.92);color:#444';
+          return `<div class="vn" data-src="${esc(src)}" style="display:flex;align-items:center;gap:9px;min-width:190px;max-width:260px;color:inherit">` +
+            `<button type="button" class="vn-play" aria-label="Play voice note" style="flex:none;width:32px;height:32px;border-radius:50%;border:none;${btn};font-size:12px;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0">▶</button>` +
+            `<div class="vn-wave" style="flex:1;display:flex;align-items:center;gap:2px;height:30px">${bars}</div>` +
+            `<span class="vn-time" style="flex:none;font-size:11px;opacity:.85;font-variant-numeric:tabular-nums">${fmtDur(meta && meta.seconds)}</span></div>`;
+        }
+        let vnAudio = null, vnEl = null;
+        function vnProgress(el, frac) { const bars = el.querySelectorAll('.vn-wave i'); const n = Math.round(frac * bars.length); bars.forEach((b, i) => { b.style.opacity = i < n ? '1' : '.4'; }); }
+        function vnReset(el) { if (!el) return; vnProgress(el, 0); const b = el.querySelector('.vn-play'); if (b) b.textContent = '▶'; }
+        function vnToggle(el) {
+          const btn = el.querySelector('.vn-play');
+          if (vnAudio && vnEl === el) {
+            if (vnAudio.paused) { vnAudio.play(); btn.textContent = '❚❚'; } else { vnAudio.pause(); btn.textContent = '▶'; }
+            return;
+          }
+          if (vnAudio) { vnAudio.pause(); vnReset(vnEl); }
+          const a = new Audio(el.dataset.src); vnAudio = a; vnEl = el;
+          a.addEventListener('timeupdate', () => vnProgress(el, a.currentTime / (a.duration || 1)));
+          a.addEventListener('ended', () => { vnReset(el); if (vnAudio === a) { vnAudio = null; vnEl = null; } });
+          a.play().then(() => { btn.textContent = '❚❚'; }).catch(() => toast(t('playFail')));
+        }
+        root.addEventListener('click', (e) => { const b = e.target.closest('.vn-play'); if (b) vnToggle(b.closest('.vn')); });
+
         // Light formatting for bot replies: **bold**, line breaks, bullet lines
         function formatText(s) {
           s = String(s || '').replace(/<\s*\/?\s*(start_of_image|end_of_image|image_soft_token|start_of_turn|end_of_turn)\s*>/gi, '')
@@ -300,8 +341,9 @@
           const urdu = isUrdu(m.text);
           let inner = '';
           if (m.role === 'user') {
-            if (m.imgSrc) inner += `<span class="photo-note">📷</span><img class="thumb" src="${esc(m.imgSrc)}" alt="">` + (m.text ? '<br>' : '');
-            inner += (m.mode === 'voice' ? '🎙 ' : '') + esc(m.text || '');
+            if (m.imgSrc) inner += `<span class="photo-note">📷</span><img class="thumb" src="${esc(m.imgSrc)}" alt="">` + (m.text || m.audioSrc ? '<br>' : '');
+            if (m.audioSrc) inner += vnHTML(m.audioSrc, m.audioMeta, 'bubble') + (m.text ? '<div style="height:1px;background:rgba(255,255,255,.28);margin:8px 0 7px"></div>' : '');
+            inner += esc(m.text || '');
           } else {
             inner += m.text ? formatText(m.text) : (m.sketchPending ? '' : '<span class="typing"><i></i><i></i><i></i></span>');
             if (m.sketchPending) {
@@ -407,7 +449,8 @@
           return {
             id: r.id, role: r.role, intent: r.intent, module: r.module, sketchPrompt: r.sketch_prompt || null,
             text: r.intent === 'greeting' ? D.REPLIES.greeting[uiLang === 'ur' ? 'ur' : 'en'] : r.content,
-            imgSrc: mediaUrl(r.image_url), ts: Date.parse(r.created_at)
+            imgSrc: mediaUrl(r.image_url), audioSrc: mediaUrl(r.audio_url), audioMeta: r.audio_meta || null,
+            ts: Date.parse(r.created_at)
           };
         }
 
@@ -496,7 +539,7 @@
         // ============================================================ edit
         function startEdit(m) {
           if (busy) return;
-          editingMessage = { id: m.id, text: m.text, imgSrc: m.imgSrc, threadId: activeId };
+          editingMessage = { id: m.id, text: m.text, imgSrc: m.imgSrc, audioSrc: m.audioSrc, audioMeta: m.audioMeta, threadId: activeId };
           pendingImg = null; pendingVoice = null; renderPending();
           setInput(m.text || '');
           $('input').focus();
@@ -519,11 +562,10 @@
           const typed = (textOverride !== undefined ? textOverride : $('input').value).trim();
           const edit = editingMessage && editingMessage.threadId === activeId ? editingMessage : null;
           const img = edit ? null : pendingImg;
-          if (opts.voiceText && !edit) pendingVoice = { text: opts.voiceText };
           const voice = edit ? null : pendingVoice;
-          if (voice) opts.voice = true;
-          const text = [typed, voice && voice.text].filter(Boolean).join('\n');
-          if (!text && !img && !(edit && edit.imgSrc)) return;
+          const text = typed;
+          if (voice && !typed) { toast(t('needText')); return; }
+          if (!text && !img && !(edit && (edit.imgSrc || edit.audioSrc))) return;
           if (text.length > D.MAX_CHARS) { toast(t('limit')); return; }
           if (!activeId) {
             try { await ensureThread(); } catch (error) { console.error(error); toast(t('backend')); return; }
@@ -539,7 +581,8 @@
             if (idx >= 0) rows.slice(idx).forEach((r) => { msgs.delete(r.dataset.id); r.remove(); });
           }
 
-          const um = { id: uid(), role: 'user', text, imgSrc: edit ? edit.imgSrc : img, mode: opts.voice ? 'voice' : 'text' };
+          const um = { id: uid(), role: 'user', text, imgSrc: edit ? edit.imgSrc : img,
+                       audioSrc: edit ? edit.audioSrc : (voice && voice.src), audioMeta: edit ? edit.audioMeta : (voice && voice.meta) };
           const userRow = addRow(um);
           const bm = { id: uid(), role: 'bot', text: '', streaming: true, userText: text };
           const botRow = addRow(bm);
@@ -550,7 +593,11 @@
           fd.append('language', uiLang);
           let path;
           if (edit) { path = '/edit/stream'; fd.append('message_id', edit.id); fd.append('new_text', text); }
-          else { path = '/message/stream'; fd.append('text', text); if (img) fd.append('image', dataUrlToBlob(img), 'photo.jpg'); }
+          else {
+            path = '/message/stream'; fd.append('text', text);
+            if (img) fd.append('image', dataUrlToBlob(img), 'photo.jpg');
+            if (voice) { fd.append('audio_url', voice.url); fd.append('audio_meta', JSON.stringify(voice.meta || {})); }
+          }
 
           const tid = activeId;
           try {
@@ -559,6 +606,7 @@
               if (ev.type === 'meta') {
                 const old = um.id; um.id = ev.user_message_id;
                 if (ev.user_image_url) um.imgSrc = mediaUrl(ev.user_image_url);
+                if (ev.user_audio_url) um.audioSrc = mediaUrl(ev.user_audio_url);
                 updateRow(userRow, um, old);
                 const th = threads.find((x) => x.id === tid); if (th && ev.title) th.title = ev.title;
               } else if (ev.type === 'status' && ev.stage === 'sketch') {
@@ -627,10 +675,10 @@
         function renderPending() {
           const p = $('pending');
           if (!pendingImg && !pendingVoice) { p.style.display = 'none'; p.innerHTML = ''; return; }
-          const note = pendingVoice ? '🎙 “' + pendingVoice.text + '”' : t('photoNote');
           p.style.display = 'flex';
           p.innerHTML = (pendingImg ? `<img src="${pendingImg}" alt="">` : '') +
-            `<span dir="auto" class="${isUrdu(note) ? 'urdu' : ''}">${esc(note)}</span>` +
+            (pendingVoice ? `<div style="flex:1;min-width:0">${vnHTML(pendingVoice.src, pendingVoice.meta, 'light')}</div>`
+                          : `<span>${esc(t('photoNote'))}</span>`) +
             (pendingVoice ? `<button data-r="p-v" title="${esc(t('removeVoice'))}">🎙✕</button>` : '') +
             (pendingImg ? `<button data-r="p-x" title="${esc(t('removePhoto'))}">✕</button>` : '');
           if (pendingVoice) $('p-v').onclick = () => { pendingVoice = null; renderPending(); };
@@ -665,6 +713,7 @@
             const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/jpeg,image/png,image/webp';
             f.onchange = () => {
               const file = f.files[0]; if (!file) return;
+              if (!/^image\/(jpeg|png|webp)$/.test(file.type)) { toast(t('unsupported'), 4500); return; }
               if (file.size > 10 * 1024 * 1024) { toast('Photo must not exceed 10 MB.'); return; }
               const rd = new FileReader(); rd.onload = (ev) => shrinkImage(ev.target.result, setPending); rd.readAsDataURL(file);
             };
@@ -679,14 +728,15 @@
             f.onchange = () => {
               const file = f.files[0]; if (!file) return;
               if (file.size > 15 * 1024 * 1024) { toast(t('audioTooLong')); return; }
-              runTranscription(file, file.name, true);
+              if (!/^audio\//.test(file.type) && !/\.(mp3|m4a|wav|ogg|opus|webm|aac|amr|3gp)$/i.test(file.name)) { toast(t('unsupported'), 4500); return; }
+              runTranscription(file, file.name);
             };
             f.click();
           };
         });
 
         async function acceptImageFile(file) {
-          if (!file || !/^image\//.test(file.type)) return;
+          if (!file || !/^image\/(jpeg|png|webp)$/.test(file.type)) { toast(t('unsupported'), 4500); return; }
           if (file.size > 10 * 1024 * 1024) { toast('Photo must not exceed 10 MB.'); return; }
           if (!(await askConsent('image'))) return;
           const rd = new FileReader(); rd.onload = (ev) => shrinkImage(ev.target.result, (d) => { setPending(d); toast(t('pasted'), 2500); }); rd.readAsDataURL(file);
@@ -704,13 +754,17 @@
           e.preventDefault();
           if (/^image\//.test(file.type)) acceptImageFile(file);
           else if (/^audio\//.test(file.type) || /\.(mp3|m4a|wav|ogg|opus|webm|aac)$/i.test(file.name)) {
-            if (await askConsent('voice')) runTranscription(file, file.name, true);
-          }
+            if (await askConsent('voice')) runTranscription(file, file.name);
+          } else toast(t('unsupported'), 4500);
         });
 
         let camStream = null, camFacing = 'user';
         async function openCamera() {
-          openLayer(`<div class="overlay"><div class="sheet"><h3>${esc(t('camera'))}</h3><video data-r="cam" autoplay playsinline muted></video><p data-r="cam-err"></p><button class="btn primary" data-r="cam-ok" disabled>${esc(t('capture'))}</button><button class="btn ghost" data-r="cam-flip">⟲</button><button class="btn ghost" data-r="cam-x">${esc(t('cancel'))}</button></div></div>`);
+          openLayer(`<div class="overlay"><div class="sheet" style="max-height:96%;overflow:hidden;padding-bottom:18px"><h3>${esc(t('camera'))}</h3>
+            <video data-r="cam" autoplay playsinline muted style="aspect-ratio:auto;height:clamp(180px,46dvh,420px);margin-bottom:8px"></video>
+            <p data-r="cam-err" style="margin:0 0 8px"></p>
+            <button class="btn primary" data-r="cam-ok" disabled>${esc(t('capture'))}</button>
+            <div style="display:flex;gap:8px;margin-top:8px"><button class="btn ghost" data-r="cam-flip" style="flex:0 0 64px;margin:0">⟲</button><button class="btn ghost" data-r="cam-x" style="flex:1;margin:0">${esc(t('cancel'))}</button></div></div></div>`);
           const stop = () => { if (camStream) { camStream.getTracks().forEach((x) => x.stop()); camStream = null; } };
           const start = async () => {
             stop();
@@ -782,8 +836,9 @@
           finally { try { ctx.close(); } catch (e) { } }
         }
 
-        // attach = true: keep the transcript as a pending voice note (sent together with photo/text)
-        async function runTranscription(blob, filename, attach) {
+        // The recording is kept as a playable voice note; its transcript goes into the text box so it can be edited.
+        async function runTranscription(blob, filename) {
+          if (editingMessage) cancelEdit();
           transcribing = true; $('btn-mic').disabled = true; $('btn-mic').style.opacity = '.5';
           toast(t('transcribing'), 600000);
           try {
@@ -795,9 +850,12 @@
             const r = await apiFetch('/transcribe', { method: 'POST', body: fd });
             const old = root.querySelector('.toast'); if (old) old.remove();
             const said = (r.text || '').trim();
-            if (!said) toast(t('noSpeech'));
-            else if (attach) { pendingVoice = { text: said }; renderPending(); toast(t('voiceAttached'), 3000); $('input').focus(); }
-            else await send(undefined, { voice: true, voiceText: said });
+            if (!said) { toast(t('noSpeech')); return; }
+            pendingVoice = { url: r.audio_url, src: mediaUrl(r.audio_url), meta: r.audio_meta };
+            const cur = $('input').value.trim();
+            setInput(cur ? cur + ' ' + said : said);
+            renderPending(); $('input').focus();
+            toast(r.low_confidence ? t('voiceLow') : t('voiceReview'), 5000);
           } catch (e) {
             console.error('Transcription failed:', e);
             toast(e.status ? e.message : t('backend'), 7000);
@@ -810,7 +868,7 @@
           const blob = new Blob(recChunks, { type });
           if (blob.size < 2000) { toast(t('tooShort')); return; }
           const ext = type.includes('mp4') ? 'm4a' : type.includes('ogg') ? 'ogg' : 'webm';
-          await runTranscription(blob, 'voice.' + ext, recAttach);
+          await runTranscription(blob, 'voice.' + ext);
         }
         function browserVoice() {
           rec = new SR(); rec.lang = uiLang === 'ur' ? 'ur-PK' : 'en-US'; rec.interimResults = false; rec.continuous = false;

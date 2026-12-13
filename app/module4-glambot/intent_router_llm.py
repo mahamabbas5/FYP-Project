@@ -111,7 +111,15 @@ Rules:
   "what about shoes") continue the previous topic.
 - KEEP IT SHORT: at most 3 short sentences (about 50 words). Use a list only when the user asks for options
   or ideas, with at most 4 one-line points. Ask at most one question, and only if it truly helps.
-- Be specific: name concrete colours, fabrics, cuts, necklines and embroidery.
+- Be specific, but NEVER decide details for the user. Do not pick a colour, fabric, embroidery, neckline or sleeve
+  that the user has not mentioned and then talk as if they chose it. If you want to suggest something, say
+  "I'd suggest ..." and give 2-3 options, or ask ONE question about the single most important missing detail.
+- Before asking a question, re-read the user's whole message and the conversation. NEVER ask about something they
+  already told you (colour, fabric, garment, occasion, sleeves, neckline ...). If nothing important is missing, just answer.
+- If the message is unclear, random or meaningless, say you did not understand and ask them to rephrase.
+  Do not continue the previous topic as if they had answered.
+- If a photo does not show clothing, a person or a fashion item (for example a document, a screenshot or a random
+  object), say in one short sentence what you see, say you can only help with fashion photos, and ask for an outfit photo.
 - Do NOT mention prices, cost, rupees or budget unless the user asks about price, cost or budget.
   When they do, use Pakistani Rupees written as "Rs" (for example Rs 15,000). Never use ₹, INR or Indian rupees.
 - If the user sends a photo, base your answer on what you actually see in it.
@@ -200,6 +208,44 @@ def _specifics(text):
     return bool(e["garment"] or e["color"] or e["fabric"])
 
 
+_OK_SHORT = {"hmm", "hmmm", "pls", "plz", "thx", "btw", "lol", "omg", "brb", "idk", "wtf", "mmm", "shh", "tsk", "nth",
+             "thanks", "thank", "strength", "strengths", "rhythm", "sketch", "sketches", "length", "lengths", "gym",
+             "shorts", "skirt", "skirts", "stylish", "stylist", "trends", "brand", "brands", "friend", "friends"}
+_KEYBOARD_MASH = ("asdf", "qwer", "zxcv", "hjkl", "sdf", "dfg", "fgh", "ghj", "xcv", "wert", "erty", "rtyu", "jkl")
+
+UNCLEAR_MSG = {
+    "en": "Sorry, I didn't understand that. Could you say it in a different way? You can ask me about outfits, "
+          "sketches, tailors or hijab styling, or send a photo.",
+    "roman": "Maaf kijiye, yeh mujhe samajh nahi aaya. Kya aap dobara likh sakte hain? Outfits, sketch, darzi ya hijab "
+             "styling ke baare mein poochiye, ya photo bhej dein.",
+    "ur": "معذرت، یہ مجھے سمجھ نہیں آیا۔ کیا آپ دوبارہ لکھ سکتے ہیں؟ آپ آؤٹ فٹس، اسکیچ، درزی یا حجاب اسٹائلنگ کے "
+          "بارے میں پوچھ سکتے ہیں، یا تصویر بھیج سکتے ہیں۔",
+}
+
+
+def looks_like_gibberish(text: str) -> bool:
+    """True for random key-mashing like 'xyz' or 'sdgsgesg' (short, vowel-less, not a known word)."""
+    raw = text or ""
+    if URDU_SCRIPT_RE.search(raw):
+        return False
+    tokens = re.findall(r"[A-Za-z']+", raw)
+    if not tokens or len(tokens) > 3:
+        return False
+    if len(re.sub(r"[A-Za-z'\s\d.,!?;:\-]", "", raw)) > 0 and not tokens:
+        return False
+    if extract_entities(raw)["garment"] or extract_entities(raw)["color"] or extract_entities(raw)["fabric"]:
+        return False
+    for w in tokens:
+        lw = w.lower()
+        if lw in ROMAN_WORDS or lw in _OK_SHORT or len(lw) < 3:
+            return False
+        vowels = sum(c in "aeiou" for c in lw)
+        mash = re.search(r"(.)\1{3,}", lw) or any(k in lw for k in _KEYBOARD_MASH)
+        if not (vowels == 0 or vowels / len(lw) < 0.15 or mash):
+            return False
+    return True
+
+
 # ============================================================== output cleaning
 _SPECIAL = re.compile(r"<\s*/?\s*(start_of_image|end_of_image|image_soft_token|start_of_turn|end_of_turn|"
                       r"image|img|bos|eos|pad)\s*/?\s*>", re.I)
@@ -237,7 +283,7 @@ class OllamaUnavailable(RuntimeError):
     pass
 
 
-def _payload(messages, *, stream, fmt=None, temperature=0.5, num_predict=260):
+def _payload(messages, *, stream, fmt=None, temperature=0.4, num_predict=260):
     p = {
         "model": OLLAMA_MODEL,
         "messages": messages,
@@ -396,6 +442,12 @@ def respond_stream(text, history, image_b64=None, ui_lang="en", last_bot_had_ske
     lang_rule = LANG_RULE[lang]
     system = {"role": "system", "content": SYSTEM_PROMPT.format(lang_rule=lang_rule)}
 
+    if text and not image_b64 and looks_like_gibberish(text):
+        msg = UNCLEAR_MSG[lang]
+        yield {"type": "token", "text": msg}
+        yield {"type": "final", "reply": msg, "intent": "unclear", "module": None, "image_url": None, "language": lang}
+        return
+
     action, modules, directive = _plan(text, history, bool(image_b64), bool(ref_image_b64), last_bot_had_sketch)
     try:
         if action == "maybe":
@@ -416,7 +468,9 @@ def respond_stream(text, history, image_b64=None, ui_lang="en", last_bot_had_ske
         yield from _sketch_flow(text, history, image_b64 or ref_image_b64, lang, lang_rule, system, modules)
         return
 
-    note = f"Keep it short. {directive} " if directive else "Keep it short. "
+    base = ("Keep it short. Do not ask about details the user already gave. "
+            "Do not invent colours, fabrics or embroidery the user did not mention. ")
+    note = base + (directive + " " if directive else "")
     user_msg = {"role": "user",
                 "content": (text or "Please look at this photo and give me styling advice.")
                 + f"\n\n[{note}{lang_rule}]"}

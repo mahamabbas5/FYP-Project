@@ -153,11 +153,31 @@ def transcribe(path: str, ui_lang: str = "en") -> dict:
             initial_prompt=URDU_PROMPT if lang == "ur" else ENGLISH_PROMPT,
             temperature=[0.0, 0.2, 0.4],
         )
-        text = " ".join(s.text.strip() for s in segments).strip()
+        segs = list(segments)
+        text = " ".join(s.text.strip() for s in segs).strip()
     except Exception as exc:
         traceback.print_exc()
         raise VoiceUnavailable(f"Transcription failed: {exc}") from exc
 
     if text and (text in URDU_PROMPT or text in ENGLISH_PROMPT):      # echo of the prompt on silence
         text = ""
-    return {"text": text, "language": lang, "duration": round(duration, 2)}
+    # Low confidence = Whisper itself was unsure (noise, mumbling, no real speech)
+    if segs:
+        avg_lp = sum(x.avg_logprob for x in segs) / len(segs)
+        low = avg_lp < -1.0 or max(x.no_speech_prob for x in segs) > 0.6
+    else:
+        low = True
+    return {"text": text, "language": lang, "duration": round(duration, 2), "low_confidence": bool(low),
+            "peaks": _peaks(audio)}
+
+
+def _peaks(audio, bars=40):
+    """Waveform heights (8-100) for the voice-note bubble."""
+    import numpy as np
+    n = len(audio)
+    if n == 0:
+        return [8] * bars
+    chunks = np.array_split(np.abs(audio), bars)
+    vals = np.array([float(c.mean()) if len(c) else 0.0 for c in chunks])
+    top = vals.max() or 1.0
+    return [int(8 + 92 * (v / top) ** 0.7) for v in vals]

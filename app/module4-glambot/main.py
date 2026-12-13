@@ -1,5 +1,5 @@
 from dotenv import load_dotenv
-load_dotenv(override=True)
+load_dotenv()
 
 import os
 import threading
@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from chat_router import router as chat_router
+from chat_router import router as chat_router, cleanup_orphan_voice
 import intent_router_llm
 import voice_service
 
@@ -24,6 +24,7 @@ async def lifespan(app):
     # Load Gemma and Whisper in the background so the first message / voice note is fast.
     threading.Thread(target=intent_router_llm.warm_up, daemon=True).start()
     threading.Thread(target=voice_service.warm_up, daemon=True).start()
+    threading.Thread(target=cleanup_orphan_voice, daemon=True).start()
     yield
 
 
