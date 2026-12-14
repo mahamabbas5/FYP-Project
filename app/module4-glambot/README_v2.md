@@ -66,3 +66,14 @@ FitCheckModule4.mount(el, {
 
 ## Database (Neon)
 Open `http://127.0.0.1:8000/api/chat/health`. The `database` block shows which host and database the server is really using, whether it connects, and how many chats and messages are stored. The server also prints `[glambot] database: <host> / <name>` when it starts.
+
+## Where photos, voice notes and sketches are stored
+They are saved in `C:\Users\<you>\GlamBotMedia` (not in the project folder). Reason: VS Code Live Server reloads the
+browser every time a file inside the project changes, which used to interrupt a reply, and OneDrive would sync every photo.
+Change the location with `GLAMBOT_MEDIA_DIR=` in `.env`. Because the folder is local, a chat opened on another PC
+(using the same shared database) shows its text but not the images saved on your PC.
+
+## Stop button, refresh and switching chats
+- While Glam Bot is writing, the send button becomes a stop button. Stopping saves what was written plus "Terminated by user."
+- Replies keep running on the server if you switch chats or refresh. Come back and the finished reply is there.
+- Refreshing a tab reopens the chat you were in; a new browser or tab starts a fresh chat.

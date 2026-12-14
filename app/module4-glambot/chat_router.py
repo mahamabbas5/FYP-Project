@@ -21,8 +21,10 @@ import base64
 import io
 import json
 import os
+import queue
 import re
 import tempfile
+import threading
 import time
 import uuid
 from datetime import datetime, timedelta
@@ -55,11 +57,7 @@ engine = create_engine(os.environ["DATABASE_URL"], pool_pre_ping=True, pool_recy
 SessionLocal = sessionmaker(bind=engine)
 print(f"[glambot] database: {_db_url.host} / {_db_url.database}")
 
-MEDIA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "media")
-UPLOAD_DIR = os.path.join(MEDIA_DIR, "uploads")
-VOICE_DIR = os.path.join(MEDIA_DIR, "voice")
-os.makedirs(UPLOAD_DIR, exist_ok=True)
-os.makedirs(VOICE_DIR, exist_ok=True)
+from media_config import MEDIA_DIR, UPLOAD_DIR, VOICE_DIR
 VOICE_URL_RE = re.compile(r"^/media/voice/[0-9a-f]{32}\.[a-z0-9]{2,5}$")
 
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
@@ -102,6 +100,7 @@ def get_db():
         db.close()
 
 
+_last_housekeeping = 0.0
 GREETING = "Hi, I'm Glam Bot! Ask me about outfits, sketches, tailors, or hijab styling."
 
 
@@ -138,10 +137,10 @@ def _llm_history(rows):
         if r.role == "bot" and r.intent == "greeting":
             continue
         content = r.content or ""
+        if r.role == "user" and not content and r.audio_meta:
+            content = _meta_transcript(r.audio_meta)          # voice note sent without extra text
         if r.role == "user" and r.image_url:
             content = "[sent a photo] " + content
-        if r.role == "bot" and r.image_url:
-            content = "[showed a design sketch] " + content
         hist.append({"role": "assistant" if r.role == "bot" else "user", "content": content})
         if r.role == "bot":
             last_sketch = bool(r.image_url) and r.intent == "sketch"
@@ -192,6 +191,23 @@ def _b64_from_url(url, max_px=896):
         return None
 
 
+def _transcript_for(audio_url):
+    """The server-side transcript of a voice note (saved next to the audio when it was transcribed)."""
+    try:
+        p = os.path.join(MEDIA_DIR, audio_url[len("/media/"):].replace("/", os.sep))
+        with open(os.path.splitext(p)[0] + ".txt", encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def _meta_transcript(audio_meta):
+    try:
+        return (json.loads(audio_meta or "{}").get("transcript") or "").strip()
+    except Exception:
+        return ""
+
+
 def _clean_audio(audio_url, audio_meta):
     """Accept only voice notes this server saved; keep only seconds + waveform peaks from the metadata."""
     audio_url = (audio_url or "").strip()
@@ -202,7 +218,8 @@ def _clean_audio(audio_url, audio_meta):
     try:
         raw = json.loads(audio_meta or "{}")
         meta = json.dumps({"seconds": round(float(raw.get("seconds", 0)), 1),
-                           "peaks": [int(max(0, min(100, x))) for x in (raw.get("peaks") or [])[:64]]})
+                           "peaks": [int(max(0, min(100, x))) for x in (raw.get("peaks") or [])[:64]],
+                           "transcript": _transcript_for(audio_url)})     # never taken from the browser
     except Exception:
         meta = None
     return audio_url, meta
@@ -210,10 +227,13 @@ def _clean_audio(audio_url, audio_meta):
 
 def _remove_media(url):
     if url and url.startswith("/media/"):
-        try:
-            os.remove(os.path.join(MEDIA_DIR, url[len("/media/"):].replace("/", os.sep)))
-        except OSError:
-            pass
+        path = os.path.join(MEDIA_DIR, url[len("/media/"):].replace("/", os.sep))
+        for p in (path, os.path.splitext(path)[0] + ".txt" if url.startswith("/media/voice/") else None):
+            if p:
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
 
 
 def cleanup_orphan_voice(max_age_hours=6):
@@ -223,9 +243,11 @@ def cleanup_orphan_voice(max_age_hours=6):
             used = {r[0] for r in c.execute(sql_text("SELECT audio_url FROM chat_messages WHERE audio_url IS NOT NULL"))}
         cutoff = time.time() - max_age_hours * 3600
         for name in os.listdir(VOICE_DIR):
+            if name.endswith(".txt"):
+                continue
             path = os.path.join(VOICE_DIR, name)
             if f"/media/voice/{name}" not in used and os.path.getmtime(path) < cutoff:
-                os.remove(path)
+                _remove_media(f"/media/voice/{name}")
     except Exception as exc:
         print("[glambot] voice cleanup skipped:", exc)
 
@@ -260,29 +282,58 @@ def _save_bot(user_id, thread_id, branch_id, final):
         db.close()
 
 
-def _reply_events(*, user_id, thread_id, branch_id, text, image_b64, ui_lang, history, last_sketch, first_event,
-                  ref_b64=None):
-    """Streams the bot reply as NDJSON lines, then saves it."""
-    yield _ndjson(first_event)
+class _Job:
+    """One reply being generated. It runs in its own thread, so switching chats, refreshing the page or
+    closing the browser does not interrupt it. Only the Stop button (or a server restart) does."""
+    def __init__(self):
+        self.q = queue.Queue()
+        self.cancel = threading.Event()
+        self.done = threading.Event()
+
+
+_JOBS = {}
+_JOBS_LOCK = threading.Lock()
+
+
+def _run_job(job, key, user_id, thread_id, branch_id, text, image_b64, ui_lang, history, last_sketch, ref_b64):
     final, partial = None, ""
     try:
-        for ev in intent_router_llm.respond_stream(text, history, image_b64, ui_lang, last_sketch, ref_b64):
+        for ev in intent_router_llm.respond_stream(text, history, image_b64, ui_lang, last_sketch, ref_b64,
+                                                   should_stop=job.cancel.is_set):
             if ev["type"] == "final":
                 final = ev
                 continue
             if ev["type"] == "token":
                 partial += ev["text"]
-            yield _ndjson(ev)
-    except GeneratorExit:                     # browser closed / navigated away: keep what was written
-        _save_bot(user_id, thread_id, branch_id,
-                  final or {"reply": partial.strip(), "intent": "general"})
-        raise
+            job.q.put(_ndjson(ev))
     except Exception as exc:
-        print("[glambot] reply error:", exc)
-        yield _ndjson({"type": "error", "message": "Something went wrong while generating the reply."})
+        import traceback; traceback.print_exc()
+        job.q.put(_ndjson({"type": "error", "message": "Something went wrong while generating the reply."}))
     done = _save_bot(user_id, thread_id, branch_id, final or {"reply": partial.strip(), "intent": "general"})
+    with _JOBS_LOCK:
+        _JOBS.pop(key, None)
     if done:
-        yield _ndjson(done)
+        job.q.put(_ndjson(done))
+    job.q.put(None)
+    job.done.set()
+
+
+def _reply_events(*, user_id, thread_id, branch_id, text, image_b64, ui_lang, history, last_sketch, first_event,
+                  ref_b64=None):
+    """Starts the reply job and streams its events (NDJSON) to the browser."""
+    key = (user_id, thread_id)
+    job = _Job()
+    with _JOBS_LOCK:
+        _JOBS[key] = job
+    threading.Thread(target=_run_job, daemon=True,
+                     args=(job, key, user_id, thread_id, branch_id, text, image_b64, ui_lang, history, last_sketch,
+                           ref_b64)).start()
+    yield _ndjson(first_event)
+    while True:
+        item = job.q.get()
+        if item is None:
+            break
+        yield item
 
 
 def _streaming(gen):
@@ -309,14 +360,17 @@ async def list_threads(user_id: str, db=Depends(get_db)):
     """Saved chats, newest first. Chats where the user never wrote anything are hidden,
     and ones older than 10 minutes are deleted (they were opened but never used)."""
     has_user_msg = exists().where(ChatMessage.thread_id == ChatThread.id, ChatMessage.role == "user")
-    empty = db.execute(select(ChatThread.id).where(
-        ChatThread.user_id == user_id, ~has_user_msg,
-        ChatThread.created_at < datetime.utcnow() - timedelta(minutes=10))).scalars().all()
-    if empty:
-        db.execute(delete(ChatMessage).where(ChatMessage.thread_id.in_(empty)))
-        db.execute(delete(ChatBranch).where(ChatBranch.thread_id.in_(empty)))
-        db.execute(delete(ChatThread).where(ChatThread.id.in_(empty)))
-        db.commit()
+    global _last_housekeeping
+    if time.time() - _last_housekeeping > 600:          # tidy up at most every 10 minutes (saves a database trip)
+        _last_housekeeping = time.time()
+        empty = db.execute(select(ChatThread.id).where(
+            ChatThread.user_id == user_id, ~has_user_msg,
+            ChatThread.created_at < datetime.utcnow() - timedelta(minutes=10))).scalars().all()
+        if empty:
+            db.execute(delete(ChatMessage).where(ChatMessage.thread_id.in_(empty)))
+            db.execute(delete(ChatBranch).where(ChatBranch.thread_id.in_(empty)))
+            db.execute(delete(ChatThread).where(ChatThread.id.in_(empty)))
+            db.commit()
     threads = db.execute(select(ChatThread).where(ChatThread.user_id == user_id, has_user_msg)
                          .order_by(ChatThread.updated_at.desc())).scalars().all()
     return [{"id": t.id, "title": t.title, "createdAt": t.created_at.isoformat(),
@@ -355,8 +409,14 @@ async def delete_thread(user_id: str, thread_id: str, db=Depends(get_db)):
 
 @router.get("/history/{user_id}/{thread_id}")
 async def get_history(user_id: str, thread_id: str, limit: int = 200, db=Depends(get_db)):
-    thread = _get_thread(db, user_id, thread_id)
-    rows = _branch_rows(db, user_id, thread_id, thread.active_branch_id, limit)
+    active = select(ChatThread.active_branch_id).where(
+        ChatThread.id == thread_id, ChatThread.user_id == user_id).scalar_subquery()
+    rows = db.execute(
+        select(ChatMessage).where(ChatMessage.user_id == user_id, ChatMessage.thread_id == thread_id,
+                                  ChatMessage.branch_id == active)
+        .order_by(ChatMessage.created_at.asc()).limit(limit)).scalars().all()
+    if not rows:
+        _get_thread(db, user_id, thread_id)            # 404 if the chat does not exist
     return [{"id": str(r.id), "role": r.role, "content": r.content, "intent": r.intent,
              "module": r.routed_module, "engine": r.engine, "image_url": r.image_url,
              "sketch_prompt": r.sketch_prompt, "audio_url": r.audio_url,
@@ -376,20 +436,25 @@ async def _prepare_message(text, thread_id, language, user_id, image, audio_url=
         thread = _get_thread(db, user_id, thread_id)
         branch_id = thread.active_branch_id
         rows = _branch_rows(db, user_id, thread_id, branch_id)
+        key = (user_id, thread_id)
+        if key in _JOBS:
+            raise HTTPException(status_code=409, detail="Glam Bot is still replying in this chat. Press Stop first.")
         history, last_sketch = _llm_history(rows)
         ref_url = _recent_photo_url(rows)
+        llm_text = text or _meta_transcript(audio_meta)
         um = ChatMessage(user_id=user_id, thread_id=thread_id, branch_id=branch_id, role="user",
                          content=text, image_url=image_url, audio_url=audio_url, audio_meta=audio_meta)
         db.add(um)
         if thread.title == "New Chat":
-            thread.title = (text[:32] + ("…" if len(text) > 32 else "")) if text else "Photo"
+            label = text or _meta_transcript(audio_meta)
+            thread.title = (label[:32] + ("…" if len(label) > 32 else "")) if label else ("Voice note" if audio_url else "Photo")
         thread.updated_at = datetime.utcnow()
         db.commit()
         meta = {"type": "meta", "user_message_id": str(um.id), "user_image_url": image_url,
                 "user_audio_url": audio_url, "title": thread.title, "branch_id": branch_id}
     finally:
         db.close()
-    return dict(user_id=user_id, thread_id=thread_id, branch_id=branch_id, text=text, image_b64=image_b64,
+    return dict(user_id=user_id, thread_id=thread_id, branch_id=branch_id, text=llm_text, image_b64=image_b64,
                 ui_lang=language, history=history, last_sketch=last_sketch, first_event=meta,
                 ref_b64=None if image_b64 else _b64_from_url(ref_url))
 
@@ -426,6 +491,8 @@ async def _prepare_edit(message_id, new_text, thread_id, language, user_id):
             ChatMessage.branch_id == old_branch, ChatMessage.role == "user")).scalar_one_or_none()
         if not original:
             raise HTTPException(status_code=404, detail="Original prompt not found")
+        if (user_id, thread_id) in _JOBS:
+            raise HTTPException(status_code=409, detail="Glam Bot is still replying in this chat. Press Stop first.")
         if not new_text and not original.image_url and not original.audio_url:
             raise HTTPException(status_code=400, detail="Edited message cannot be empty")
 
@@ -449,6 +516,7 @@ async def _prepare_edit(message_id, new_text, thread_id, language, user_id):
                              audio_url=original.audio_url, audio_meta=original.audio_meta)
         db.add(edited)
         history, last_sketch = _llm_history(earlier)
+        voice_transcript = _meta_transcript(original.audio_meta)
         ref_url = original.image_url or _recent_photo_url(earlier)
         thread.active_branch_id = new_branch.id
         thread.updated_at = datetime.utcnow()
@@ -461,7 +529,8 @@ async def _prepare_edit(message_id, new_text, thread_id, language, user_id):
         image_b64 = _b64_from_url(original.image_url)
     finally:
         db.close()
-    return dict(user_id=user_id, thread_id=thread_id, branch_id=meta["branch_id"], text=new_text,
+    return dict(user_id=user_id, thread_id=thread_id, branch_id=meta["branch_id"],
+                text=new_text or voice_transcript,
                 image_b64=image_b64, ui_lang=language, history=history, last_sketch=last_sketch, first_event=meta,
                 ref_b64=None if image_b64 else _b64_from_url(ref_url))
 
@@ -506,6 +575,24 @@ async def switch_version(thread_id: str = Form(...), branch_id: str = Form(...),
     db.commit()
     return {"message": "Version switched successfully", "active_branch_id": branch.id,
             "version_number": branch.version_number}
+
+
+# ------------------------------------------------------------------ running reply: status and Stop
+@router.get("/status/{user_id}/{thread_id}")
+async def reply_status(user_id: str, thread_id: str):
+    """True while Glam Bot is still writing the reply of this chat (the page polls this after a refresh)."""
+    return {"running": (user_id, thread_id) in _JOBS}
+
+
+@router.post("/stop")
+async def stop_reply(thread_id: str = Form(...), user_id: str = Depends(get_current_user)):
+    """Stop button: ends the running reply; the bot saves what it had written plus 'Terminated by user'."""
+    job = _JOBS.get((user_id, thread_id))
+    if not job:
+        return {"stopped": False, "running": False}
+    job.cancel.set()
+    await run_in_threadpool(job.done.wait, 12)
+    return {"stopped": True, "running": not job.done.is_set()}
 
 
 # ------------------------------------------------------------------ health check
@@ -554,6 +641,11 @@ async def transcribe_voice(audio: UploadFile = File(...), language: str = Form("
         _remove_media(f"/media/voice/{name}")
         import traceback; traceback.print_exc()
         raise HTTPException(status_code=500, detail=f"Voice error: {exc}")
+    try:
+        with open(os.path.splitext(path)[0] + ".txt", "w", encoding="utf-8") as f:
+            f.write(result.get("text", ""))
+    except OSError:
+        pass
     result["audio_url"] = f"/media/voice/{name}"
     result["audio_meta"] = {"seconds": result.get("duration", 0), "peaks": result.pop("peaks", [])}
     return result

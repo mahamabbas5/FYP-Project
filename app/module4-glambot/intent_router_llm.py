@@ -124,6 +124,8 @@ Rules:
   When they do, use Pakistani Rupees written as "Rs" (for example Rs 15,000). Never use ₹, INR or Indian rupees.
 - If the user sends a photo, base your answer on what you actually see in it.
 - Never invent specific shop stock, product links or exact product prices.
+- NEVER say that you sketched, drew, designed or showed an image unless the app is showing it in this very reply.
+  If the user did not ask for a sketch, do not talk about having made one.
 - Sketches and try-ons are done by separate app modules. Never write image tags or placeholders, and never claim
   that a sketch or picture is shown in your message. Do not offer a sketch unless the user is designing an outfit.
 - If a question is not about fashion, answer briefly and kindly, then steer back to fashion.
@@ -210,7 +212,8 @@ def _specifics(text):
 
 _OK_SHORT = {"hmm", "hmmm", "pls", "plz", "thx", "btw", "lol", "omg", "brb", "idk", "wtf", "mmm", "shh", "tsk", "nth",
              "thanks", "thank", "strength", "strengths", "rhythm", "sketch", "sketches", "length", "lengths", "gym",
-             "shorts", "skirt", "skirts", "stylish", "stylist", "trends", "brand", "brands", "friend", "friends"}
+             "shorts", "skirt", "skirts", "stylish", "stylist", "trends", "brand", "brands", "friend", "friends",
+             "ty", "np", "tx", "gm", "gn", "hm", "mm", "pm", "am", "dm", "tv", "ac", "pk", "uk", "us"}
 _KEYBOARD_MASH = ("asdf", "qwer", "zxcv", "hjkl", "sdf", "dfg", "fgh", "ghj", "xcv", "wert", "erty", "rtyu", "jkl")
 
 UNCLEAR_MSG = {
@@ -237,7 +240,11 @@ def looks_like_gibberish(text: str) -> bool:
         return False
     for w in tokens:
         lw = w.lower()
-        if lw in ROMAN_WORDS or lw in _OK_SHORT or len(lw) < 3:
+        if lw in ROMAN_WORDS or lw in _OK_SHORT:
+            return False
+        if len(lw) < 3:
+            if len(lw) == 2 and not any(c in "aeiou" for c in lw):
+                continue                       # "td", "xz": no vowel, not a word
             return False
         vowels = sum(c in "aeiou" for c in lw)
         mash = re.search(r"(.)\1{3,}", lw) or any(k in lw for k in _KEYBOARD_MASH)
@@ -401,6 +408,40 @@ def _decide_sketch(text, history, last_bot_had_sketch):
     return ans.get("action") == "sketch"
 
 
+STOP_NOTE = {"en": "⏹ Terminated by user.", "roman": "⏹ User ne rok diya.", "ur": "⏹ صارف نے روک دیا۔"}
+SKETCH_VERIFY = os.getenv("SKETCH_VERIFY", "1") != "0"      # re-draw once if the image shows a person
+
+
+def _has_person(url):
+    """Asks Gemma (vision) whether the sketch shows a human; the user wants the garment only."""
+    b64 = sketch_service.read_b64(url)
+    if not b64:
+        return False
+    out = _json_call(
+        [{"role": "user", "content": "Does this image show a human being: a person, a face, a head, hands, a "
+                                     "model or a mannequin head? A drawing of only a garment with no body is false. "
+                                     "Answer with JSON.", "images": [b64]}],
+        {"type": "object", "properties": {"has_person": {"type": "boolean"}}, "required": ["has_person"]},
+        num_predict=20)
+    return bool(out.get("has_person"))
+
+
+def _make_sketch(prompt, stop):
+    url = sketch_service.generate_sketch(prompt)
+    if not url or not SKETCH_VERIFY or stop():
+        return url
+    try:
+        if _has_person(url) and not stop():
+            print("[glambot] sketch showed a person; drawing again, garment only")
+            retry = sketch_service.generate_sketch(prompt, strict=True)
+            if retry:
+                sketch_service.remove(url)
+                return retry
+    except Exception as exc:
+        print("[glambot] sketch check skipped:", exc)
+    return url
+
+
 # ============================================================== main entry
 def _plan(text, history, has_photo, has_ref, last_bot_had_sketch):
     """Decides what to do. Returns (action, modules, directive).
@@ -427,7 +468,8 @@ def _plan(text, history, has_photo, has_ref, last_bot_had_sketch):
     return "maybe", [], None
 
 
-def respond_stream(text, history, image_b64=None, ui_lang="en", last_bot_had_sketch=False, ref_image_b64=None):
+def respond_stream(text, history, image_b64=None, ui_lang="en", last_bot_had_sketch=False, ref_image_b64=None,
+                   should_stop=None):
     """
     Generator of events:
       {"type": "status", "stage": "sketch"}       a sketch is being drawn
@@ -437,6 +479,7 @@ def respond_stream(text, history, image_b64=None, ui_lang="en", last_bot_had_ske
     ref_image_b64: the most recent photo in this chat (used to draw changes of that outfit).
     """
     text = (text or "").strip()
+    stop = should_stop or (lambda: False)
     history = [h for h in history if h.get("content")][-12:]
     lang = detect_reply_language(text, history, ui_lang)
     lang_rule = LANG_RULE[lang]
@@ -465,7 +508,7 @@ def respond_stream(text, history, image_b64=None, ui_lang="en", last_bot_had_ske
         action = "chat"
 
     if action == "sketch":
-        yield from _sketch_flow(text, history, image_b64 or ref_image_b64, lang, lang_rule, system, modules)
+        yield from _sketch_flow(text, history, image_b64 or ref_image_b64, lang, lang_rule, system, modules, stop)
         return
 
     base = ("Keep it short. Do not ask about details the user already gave. "
@@ -487,6 +530,8 @@ def respond_stream(text, history, image_b64=None, ui_lang="en", last_bot_had_ske
         for piece in _stream_tokens([system] + history + [user_msg]):
             reply += piece
             yield {"type": "token", "text": piece}
+            if stop():
+                break
     except OllamaUnavailable as exc:
         print("[glambot]", exc)
         reply = OFFLINE_MSG[lang]
@@ -498,6 +543,12 @@ def respond_stream(text, history, image_b64=None, ui_lang="en", last_bot_had_ske
             reply = OFFLINE_MSG[lang]
             yield {"type": "token", "text": reply}
             intent, module = "error", None
+    if stop():
+        note = STOP_NOTE[lang]
+        yield {"type": "token", "text": "\n\n" + note}
+        yield {"type": "final", "reply": (clean_text(reply).strip() + "\n\n" + note).strip(), "intent": "stopped",
+               "module": None, "image_url": None, "language": lang}
+        return
     yield {"type": "final", "reply": clean_text(reply).strip(), "intent": intent, "module": module,
            "image_url": None, "language": lang}
 
@@ -506,7 +557,8 @@ _PERSON_WORDS = re.compile(r"\b(woman|women|girl|lady|ladies|model|models|manneq
                            r"worn by|portrait|face|body)\b,?\s*", re.I)
 
 
-def _sketch_flow(text, history, ref_b64, lang, lang_rule, system, modules=None):
+def _sketch_flow(text, history, ref_b64, lang, lang_rule, system, modules=None, stop=None):
+    stop = stop or (lambda: False)
     modules = modules or ["dress_sketch"]
     yield {"type": "status", "stage": "sketch"}
 
@@ -533,7 +585,7 @@ def _sketch_flow(text, history, ref_b64, lang, lang_rule, system, modules=None):
 
     # 2. Generate the image in the background while the reply streams.
     result_q: "queue.Queue" = queue.Queue()
-    threading.Thread(target=lambda: result_q.put(sketch_service.generate_sketch(prompt)), daemon=True).start()
+    threading.Thread(target=lambda: result_q.put(_make_sketch(prompt, stop)), daemon=True).start()
 
     # 3. Short description in the user's language.
     reply = ""
@@ -546,10 +598,24 @@ def _sketch_flow(text, history, ref_b64, lang, lang_rule, system, modules=None):
                                     num_predict=140):
             reply += piece
             yield {"type": "token", "text": piece}
+            if stop():
+                break
     except Exception as exc:
         print("[glambot] sketch reply error:", exc)
 
-    image_url = result_q.get()            # waits for the image (usually 5-25 s)
+    image_url, stopped = None, stop()
+    while not stopped:                    # wait for the image (usually 5-40 s), but react to Stop quickly
+        try:
+            image_url = result_q.get(timeout=0.4)
+            break
+        except queue.Empty:
+            stopped = stop()
+    if stopped:
+        note = STOP_NOTE[lang]
+        yield {"type": "token", "text": "\n\n" + note}
+        yield {"type": "final", "reply": (clean_text(reply).strip() + "\n\n" + note).strip(), "intent": "stopped",
+               "module": None, "image_url": None, "language": lang}
+        return
     if image_url:
         yield {"type": "image", "url": image_url}
     else:

@@ -207,7 +207,7 @@
           unsupported: 'This file type is not supported. Please attach a photo (JPG, PNG, WEBP) or an audio file.',
           voiceReview: 'Voice note ready. Check the text below, edit it if needed, then press Send.',
           voiceLow: "I'm not sure I heard that clearly. Please check and fix the text below before sending.",
-          needText: 'Keep or write some text with the voice note so I can understand it.', playFail: 'Could not play the voice note.'
+          needText: '', playFail: 'Could not play the voice note.', stop: 'Stop'
         });
         Object.assign(UI.ur, {
           transcribing: 'آپ کی آواز کو ٹیکسٹ میں بدلا جا رہا ہے…', noSpeech: 'کچھ سنائی نہیں دیا — دوبارہ کوشش کریں۔',
@@ -222,15 +222,23 @@
           unsupported: 'یہ فائل قسم تعاون یافتہ نہیں۔ براہ کرم تصویر (JPG، PNG، WEBP) یا آڈیو فائل شامل کریں۔',
           voiceReview: 'وائس نوٹ تیار ہے۔ نیچے متن دیکھیں، ضرورت ہو تو درست کریں، پھر بھیجیں۔',
           voiceLow: 'مجھے آواز واضح سنائی نہیں دی۔ بھیجنے سے پہلے نیچے کا متن دیکھ کر درست کریں۔',
-          needText: 'وائس نوٹ کے ساتھ کچھ متن رہنے دیں یا لکھیں تاکہ میں سمجھ سکوں۔', playFail: 'وائس نوٹ نہیں چلایا جا سکا۔'
+          needText: '', playFail: 'وائس نوٹ نہیں چلایا جا سکا۔', stop: 'روکیں'
         });
 
         // ============================================================ state
         const userId = host.userId || 'anonymous';
         let uiLang = host.language === 'ur' ? 'ur' : 'en';
-        let threads = [], activeId = null, busy = false, pendingImg = null, pendingVoice = null, editingMessage = null;
+        let threads = [], activeId = null, pendingImg = null, pendingVoice = null, editingMessage = null;
         let consent = { voice: false, image: false };
         const msgs = new Map();                       // message id -> message object (for copy / edit / hand-off)
+        const liveJobs = new Map();                   // chat id -> reply this page is streaming right now
+        const pollers = new Map();                    // chat id -> timer: reply still running on the server (after a refresh)
+        const histCache = new Map();                  // chat id -> history rows (switching chats feels instant)
+        const stopping = new Set();
+        let threadsLoaded = false;
+        const isBusy = () => !!activeId && (liveJobs.has(activeId) || pollers.has(activeId));
+        const sessGet = () => { try { return window.sessionStorage.getItem('fc.m4:active:' + userId); } catch (e) { return null; } };
+        const sessSet = (v) => { try { v ? window.sessionStorage.setItem('fc.m4:active:' + userId, v) : window.sessionStorage.removeItem('fc.m4:active:' + userId); } catch (e) { } };
         const t = (k) => UI[uiLang][k];
         const isUrdu = (s) => URDU_RE.test(s || '');
         const uid = () => 'tmp-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -454,32 +462,76 @@
           };
         }
 
-        async function openThread(id) {
-          activeId = id;
-          store.set(kActive(), id);
-          editingMessage = null;
-          $('chat').innerHTML = '';
-          msgs.clear();
+        function renderHistory(rows) {
+          $('chat').innerHTML = ''; msgs.clear();
+          let lastUser = '';
+          rows.map(toDisplay).forEach((m) => {
+            if (m.role === 'user') lastUser = m.text; else m.userText = lastUser;
+            addRow(m, false);
+          });
+          const job = liveJobs.get(activeId);
+          if (job) job.botRow = addRow(job.bm, false);        // a reply still streaming into this chat continues here
+          $('chat').scrollTop = $('chat').scrollHeight;
+          const lastBot = rows.filter((r) => r.role === 'bot').pop();
+          renderChips(quickActions(lastBot ? lastBot.intent : null, chipLang()));
+        }
+
+        function setSendMode() {
+          const b = $('btn-send'), stop = isBusy();
+          b.textContent = stop ? '■' : '➤'; b.title = stop ? t('stop') : '';
+          b.setAttribute('aria-label', stop ? 'Stop' : 'Send'); b.disabled = false;
+        }
+        function stopPoll(tid) { const id = pollers.get(tid); if (id) clearInterval(id); pollers.delete(tid); setSendMode(); }
+        function startPoll(tid) {
+          if (pollers.has(tid)) return;
+          pollers.set(tid, setInterval(async () => {
+            try {
+              const st = await apiFetch(`/status/${encodeURIComponent(userId)}/${encodeURIComponent(tid)}`);
+              if (st.running) return;
+              stopPoll(tid); histCache.delete(tid);
+              if (activeId === tid) await openThread(tid, { force: true });
+            } catch (e) { /* server busy or restarting: keep trying */ }
+          }, 1500));
+          setSendMode();
+        }
+        // After a refresh / switching back: is Glam Bot still writing the reply of this chat?
+        async function checkRunning(tid) {
+          if (liveJobs.has(tid) || pollers.has(tid)) return;
+          try {
+            const st = await apiFetch(`/status/${encodeURIComponent(userId)}/${encodeURIComponent(tid)}`);
+            if (st.running && activeId === tid && !liveJobs.has(tid)) {
+              if (!$('chat').querySelector('[data-id="tmp-running"]')) addRow({ id: 'tmp-running', role: 'bot', text: '', streaming: true });
+              startPoll(tid);
+            }
+          } catch (e) { /* ignore */ }
+        }
+
+        async function openThread(id, opts) {
+          opts = opts || {};
+          activeId = id; sessSet(id); editingMessage = null;
+          const cached = histCache.get(id);
+          if (cached && !opts.force) renderHistory(cached);
+          else { $('chat').innerHTML = ''; msgs.clear(); addRow({ id: 'tmp-loading', role: 'bot', text: '', streaming: true }, false); }
+          setSendMode();
           try {
             const rows = await apiFetch(`/history/${encodeURIComponent(userId)}/${encodeURIComponent(id)}`);
-            let lastUser = '';
-            rows.map(toDisplay).forEach((m) => {
-              if (m.role === 'user') lastUser = m.text; else m.userText = lastUser;
-              addRow(m, false);
-            });
-            $('chat').scrollTop = $('chat').scrollHeight;
-            const lastBot = rows.filter((r) => r.role === 'bot').pop();
-            renderChips(quickActions(lastBot ? lastBot.intent : null, chipLang()));
+            if (activeId !== id) return;                          // the user already moved on
+            const changed = !cached || opts.force || cached.length !== rows.length ||
+              (rows.length && cached[cached.length - 1].id !== rows[rows.length - 1].id);
+            histCache.set(id, rows);
+            if (changed) renderHistory(rows);
+            checkRunning(id);
           } catch (error) {
             console.error('Could not load chat history:', error);
-            if (error.status === 404) { threads = threads.filter((x) => x.id !== id); return startDraft(); }
+            if (error.status === 404) { threads = threads.filter((x) => x.id !== id); histCache.delete(id); return startDraft(); }
+            const ld = $('chat').querySelector('[data-id="tmp-loading"]'); if (ld) ld.remove();
             toast(t('backend'));
           }
         }
 
         // A new chat is only a draft on screen; it is saved (and appears in history) after the first message.
         function startDraft() {
-          activeId = null;
+          activeId = null; sessSet(null); setSendMode();
           editingMessage = null; pendingImg = null; pendingVoice = null; renderPending(); setInput('');
           $('chat').innerHTML = '';
           msgs.clear();
@@ -497,7 +549,8 @@
           return th.id;
         }
 
-        function showHistory() {
+        function showHistory(refresh) {
+          if (refresh !== false) loadThreads().then(() => { if (root.querySelector('.side.open')) showHistory(false); });
           const sorted = threads.slice().sort((a, b) => b.updatedAt - a.updatedAt);
           const layer = $('layer');
           layer.style.pointerEvents = '';
@@ -527,7 +580,8 @@
                 await apiFetch(`/threads/${encodeURIComponent(userId)}/${encodeURIComponent(id)}`, { method: 'DELETE' });
                 threads = threads.filter((th) => th.id !== id);
                 if (id === activeId) startDraft();
-                showHistory();
+                histCache.delete(id);
+                showHistory(false);
               } catch (error) { console.error(error); toast(t('backend')); }
               return;
             }
@@ -538,7 +592,7 @@
 
         // ============================================================ edit
         function startEdit(m) {
-          if (busy) return;
+          if (isBusy()) return;
           editingMessage = { id: m.id, text: m.text, imgSrc: m.imgSrc, audioSrc: m.audioSrc, audioMeta: m.audioMeta, threadId: activeId };
           pendingImg = null; pendingVoice = null; renderPending();
           setInput(m.text || '');
@@ -556,22 +610,20 @@
           return new Blob([arr], { type: mime });
         }
 
-        async function send(textOverride, opts) {
-          opts = opts || {};
-          if (busy) return;
+        async function send(textOverride) {
+          if (isBusy()) return;
           const typed = (textOverride !== undefined ? textOverride : $('input').value).trim();
           const edit = editingMessage && editingMessage.threadId === activeId ? editingMessage : null;
           const img = edit ? null : pendingImg;
-          const voice = edit ? null : pendingVoice;
+          const voice = edit ? null : pendingVoice;          // text is optional: the voice note's own transcript is used
           const text = typed;
-          if (voice && !typed) { toast(t('needText')); return; }
-          if (!text && !img && !(edit && (edit.imgSrc || edit.audioSrc))) return;
+          if (!text && !img && !voice && !(edit && (edit.imgSrc || edit.audioSrc))) return;
           if (text.length > D.MAX_CHARS) { toast(t('limit')); return; }
           if (!activeId) {
             try { await ensureThread(); } catch (error) { console.error(error); toast(t('backend')); return; }
           }
+          const tid = activeId;
 
-          busy = true; $('btn-send').disabled = true;
           setInput(''); pendingImg = null; pendingVoice = null; editingMessage = null; renderPending();
 
           // Editing: drop the edited prompt and everything after it from the screen (the server keeps the old version)
@@ -583,13 +635,15 @@
 
           const um = { id: uid(), role: 'user', text, imgSrc: edit ? edit.imgSrc : img,
                        audioSrc: edit ? edit.audioSrc : (voice && voice.src), audioMeta: edit ? edit.audioMeta : (voice && voice.meta) };
-          const userRow = addRow(um);
           const bm = { id: uid(), role: 'bot', text: '', streaming: true, userText: text };
-          const botRow = addRow(bm);
+          const job = { tid, um, bm, userRow: addRow(um), botRow: addRow(bm) };
+          liveJobs.set(tid, job); histCache.delete(tid); setSendMode();
+          // true while this chat is on screen (the user may switch chats while the reply is being written)
+          const showing = () => activeId === tid && job.botRow && job.botRow.isConnected;
 
           const fd = new FormData();
           fd.append('user_id', userId);
-          fd.append('thread_id', activeId);
+          fd.append('thread_id', tid);
           fd.append('language', uiLang);
           let path;
           if (edit) { path = '/edit/stream'; fd.append('message_id', edit.id); fd.append('new_text', text); }
@@ -599,22 +653,20 @@
             if (voice) { fd.append('audio_url', voice.url); fd.append('audio_meta', JSON.stringify(voice.meta || {})); }
           }
 
-          const tid = activeId;
           try {
             await streamPost(path, fd, (ev) => {
-              if (tid !== activeId) return;                    // user switched chats mid-stream
               if (ev.type === 'meta') {
                 const old = um.id; um.id = ev.user_message_id;
                 if (ev.user_image_url) um.imgSrc = mediaUrl(ev.user_image_url);
                 if (ev.user_audio_url) um.audioSrc = mediaUrl(ev.user_audio_url);
-                updateRow(userRow, um, old);
+                if (job.userRow.isConnected) updateRow(job.userRow, um, old);
                 const th = threads.find((x) => x.id === tid); if (th && ev.title) th.title = ev.title;
               } else if (ev.type === 'status' && ev.stage === 'sketch') {
-                bm.sketchPending = true; updateRow(botRow, bm);
+                bm.sketchPending = true; if (showing()) updateRow(job.botRow, bm);
               } else if (ev.type === 'token') {
-                bm.text += ev.text; updateRow(botRow, bm);
+                bm.text += ev.text; if (showing()) updateRow(job.botRow, bm);
               } else if (ev.type === 'image') {
-                bm.imgSrc = mediaUrl(ev.url); bm.sketchPending = false; updateRow(botRow, bm);
+                bm.imgSrc = mediaUrl(ev.url); bm.sketchPending = false; if (showing()) updateRow(job.botRow, bm);
               } else if (ev.type === 'error') {
                 toast(ev.message);
               } else if (ev.type === 'done') {
@@ -624,33 +676,49 @@
                   sketchPrompt: ev.sketch_prompt || null,
                   imgSrc: mediaUrl(ev.image_url) || bm.imgSrc, streaming: false, sketchPending: false
                 });
-                updateRow(botRow, bm, old);
-                renderChips(quickActions(ev.intent, chipLang()));
+                if (showing()) { updateRow(job.botRow, bm, old); renderChips(quickActions(ev.intent, chipLang())); }
                 const th = threads.find((x) => x.id === tid);
                 if (th) { th.updatedAt = Date.now(); if (ev.title) th.title = ev.title; }
                 if (host.onRouted) host.onRouted({ intent: ev.intent, module: ev.routed_module, confidence: null, language: ev.language || uiLang, entities: extractEntities(text), clarify: false });
               }
             });
-            if (bm.streaming) { bm.streaming = false; bm.sketchPending = false; updateRow(botRow, bm); }
+            if (bm.streaming) { bm.streaming = false; bm.sketchPending = false; if (showing()) updateRow(job.botRow, bm); }
           } catch (error) {
             console.error('Message sending failed:', error);
             const why = error.status ? (error.message || t('backend')) : t('backend');
             if (String(um.id).startsWith('tmp-') && !edit) {
               // the server never accepted the message: take it back so the user can resend
-              botRow.remove(); userRow.remove(); msgs.delete(bm.id); msgs.delete(um.id);
-              setInput(typed); pendingImg = img; pendingVoice = voice; renderPending();
+              job.botRow.remove(); job.userRow.remove(); msgs.delete(bm.id); msgs.delete(um.id);
+              if (activeId === tid) { setInput(typed); pendingImg = img; pendingVoice = voice; renderPending(); }
             } else {
               bm.streaming = false; bm.sketchPending = false; bm.intent = 'error'; bm.module = null;
               bm.text = (bm.text ? bm.text + '\n\n' : '') + '⚠ ' + t('sendFail') + ' (' + why + ')';
-              updateRow(botRow, bm);
+              if (showing()) updateRow(job.botRow, bm);
             }
             toast(why, 4500);
           } finally {
-            busy = false; $('btn-send').disabled = false; $('input').focus();
+            liveJobs.delete(tid); histCache.delete(tid); setSendMode();
+            if (activeId === tid) $('input').focus();
           }
         }
 
-        $('btn-send').addEventListener('click', () => send());
+        // Stop button: the server ends the reply, saves what was written and adds "Terminated by user."
+        async function stopReply() {
+          const tid = activeId;
+          if (!tid || stopping.has(tid)) return;
+          stopping.add(tid); $('btn-send').style.opacity = '.5';
+          try {
+            const fd = new FormData(); fd.append('user_id', userId); fd.append('thread_id', tid);
+            await apiFetch('/stop', { method: 'POST', body: fd });
+            if (!liveJobs.has(tid)) {                         // reply was started before a refresh: reload the chat
+              stopPoll(tid); histCache.delete(tid);
+              if (activeId === tid) await openThread(tid, { force: true });
+            }
+          } catch (error) { console.error('Stop failed:', error); toast(t('backend')); }
+          finally { stopping.delete(tid); $('btn-send').style.opacity = ''; }
+        }
+
+        $('btn-send').addEventListener('click', () => { if (isBusy()) stopReply(); else send(); });
         $('input').addEventListener('keydown', (e) => {
           if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
           else if (e.key === 'Escape') cancelEdit();
@@ -702,7 +770,7 @@
         }
 
         $('btn-plus').addEventListener('click', async () => {
-          if (busy) return;
+          if (isBusy()) return;
           if (!(await askConsent('image'))) return;
           openLayer(`<div class="overlay" data-r="ov"><div class="sheet" dir="${uiLang === 'ur' ? 'rtl' : 'ltr'}"><h3>${esc(t('attach'))}</h3>
             <div class="opt" data-r="o-cam"><div class="ic">📷</div>${esc(t('camera'))}</div><div class="opt" data-r="o-file"><div class="ic">🖼</div>${esc(t('gallery'))}</div><div class="opt" data-r="o-voice"><div class="ic">🎙</div>${esc(t('attachAudio'))}</div><button class="btn ghost" data-r="o-x">${esc(t('cancel'))}</button></div></div>`);
@@ -879,7 +947,7 @@
         }
         $('btn-mic').addEventListener('click', async () => {
           if (recording || listening) { stopVoice(); return; }
-          if (transcribing || busy) return;
+          if (transcribing || isBusy()) return;
           if (!(await askConsent('voice'))) return;
           if (navigator.mediaDevices && window.MediaRecorder) startRecording(false);
           else if (SR) browserVoice();
@@ -892,25 +960,32 @@
           uiLang = l === 'ur' ? 'ur' : 'en';
           $('seg-lang').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x.dataset.v === uiLang));
           applyLang();
-          if (activeId === null && $('chat').children.length <= 1 && !busy) startDraft();
+          if (activeId === null && $('chat').children.length <= 1 && !isBusy()) startDraft();
           const lastBot = Array.from(msgs.values()).filter((m) => m.role === 'bot').pop();
           renderChips(quickActions(lastBot ? lastBot.intent : null, chipLang()));
           if (host.onLanguageChange) host.onLanguageChange(uiLang);
         }
-        $('btn-history').addEventListener('click', showHistory);
+        $('btn-history').addEventListener('click', () => showHistory());
 
-        async function init() {
-          consent = store.get(kConsent()) || { voice: false, image: false };
-          setLanguage(uiLang);
-          startDraft();
+        async function loadThreads() {
           try {
             const data = await apiFetch(`/threads/${encodeURIComponent(userId)}`);
             threads = data.map((th) => ({ id: th.id, title: th.title, createdAt: Date.parse(th.createdAt), updatedAt: Date.parse(th.updatedAt) }));
-            // the fresh draft chat is already on screen (startDraft above); typing is never cleared here
+            threadsLoaded = true;
           } catch (error) {
             console.error('Could not load conversations:', error);
-            toast(t('backend'), 5000);
+            if (!threadsLoaded) toast(t('backend'), 5000);
           }
+        }
+
+        function init() {
+          consent = store.get(kConsent()) || { voice: false, image: false };
+          // Refreshing this tab keeps the chat you were in; a new browser or tab starts a fresh chat.
+          const restore = sessGet();
+          if (restore) activeId = restore;
+          setLanguage(uiLang);
+          if (restore) openThread(restore); else startDraft();
+          loadThreads();                                        // in the background, never blocks the screen
         }
 
         init();
@@ -918,7 +993,7 @@
           setLanguage, newChat: newThread,
           withdrawConsent: (scope) => { consent[scope] = false; store.set(kConsent(), consent); if (scope === 'voice') { stopVoice(); pendingVoice = null; renderPending(); } if (scope === 'image') { pendingImg = null; renderPending(); } toast(t('withdrawn')); },
           sendText: (txt) => send(txt),
-          destroy: () => { stopVoice(); if (camStream) camStream.getTracks().forEach((x) => x.stop()); container.innerHTML = ''; }
+          destroy: () => { pollers.forEach((id) => clearInterval(id)); stopVoice(); if (camStream) camStream.getTracks().forEach((x) => x.stop()); container.innerHTML = ''; }
         };
       }
 

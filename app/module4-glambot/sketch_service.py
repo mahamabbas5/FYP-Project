@@ -21,18 +21,18 @@ from urllib.parse import quote
 
 import requests
 
-MEDIA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "media")
-SKETCH_DIR = os.path.join(MEDIA_DIR, "sketches")
-os.makedirs(SKETCH_DIR, exist_ok=True)
+from media_config import MEDIA_DIR, SKETCH_DIR
 
 SKETCH_MODULE_URL = os.getenv("SKETCH_MODULE_URL", "").strip()
 POLLINATIONS_URL = "https://image.pollinations.ai/prompt/"
 
-STYLE = ("technical fashion flat sketch of ONLY the garment, drawn on an invisible mannequin form (ghost "
-         "mannequin), front view, no person, no human figure, no face, no head, no hands, no arms, no skin, no model, "
-         "hand-drawn pencil line art with a soft watercolor colour wash, clearly showing neckline, sleeves, hem, "
-         "embroidery and fabric details, centred on a clean plain white background, fashion designer sketchbook")
-NEGATIVE = "person, woman, girl, model, human, face, head, hands, skin, body, mannequin head, photo, background scenery"
+STYLE_PREFIX = ("Technical fashion flat drawing of one garment only, laid flat, front view, clean black ink line art "
+                "with soft flat colour fill, like a fashion designer's CAD flat sketch on a plain white background. "
+                "No person, no model, no mannequin, no face, no head, no hands, no body, no frame, no scenery.")
+STYLE_STRICT = ("Isolated empty garment floating on a plain white background, absolutely no human, no skin, no face, "
+                "no hands, no body parts, no mannequin, product illustration only.")
+NEGATIVE = ("person, woman, girl, model, human, face, head, hands, skin, body, mannequin, portrait, photo, "
+            "frame, painting, background scenery")
 
 _http = requests.Session()
 
@@ -68,8 +68,8 @@ def _from_module6(prompt: str):
     raise ValueError("Module 6 response had no image")
 
 
-def _from_pollinations(prompt: str):
-    full = f"{prompt}. {STYLE}"
+def _from_pollinations(prompt: str, strict: bool = False):
+    full = f"{STYLE_PREFIX} Garment: {prompt}. {STYLE_STRICT if strict else ''}"
     url = POLLINATIONS_URL + quote(full[:900], safe="")
     params = {"width": 768, "height": 1152, "model": "flux", "nologo": "true", "negative_prompt": NEGATIVE,
               "seed": random.randint(1, 10_000_000)}
@@ -89,11 +89,26 @@ def _from_pollinations(prompt: str):
     return None
 
 
-def generate_sketch(prompt: str):
+def generate_sketch(prompt: str, strict: bool = False):
     """Returns a URL path like '/media/sketches/abc.jpg', or None if every option failed."""
     if SKETCH_MODULE_URL:
         try:
             return _from_module6(prompt)
         except Exception as exc:
             print(f"[sketch] Module 6 failed, falling back to Pollinations: {exc}")
-    return _from_pollinations(prompt)
+    return _from_pollinations(prompt, strict)
+
+
+def read_b64(url: str):
+    try:
+        with open(os.path.join(MEDIA_DIR, url[len("/media/"):].replace("/", os.sep)), "rb") as f:
+            return base64.b64encode(f.read()).decode()
+    except OSError:
+        return None
+
+
+def remove(url: str):
+    try:
+        os.remove(os.path.join(MEDIA_DIR, url[len("/media/"):].replace("/", os.sep)))
+    except OSError:
+        pass

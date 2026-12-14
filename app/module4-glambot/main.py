@@ -15,8 +15,8 @@ import intent_router_llm
 import voice_service
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-MEDIA_DIR = os.path.join(HERE, "media")
-os.makedirs(MEDIA_DIR, exist_ok=True)
+from media_config import MEDIA_DIR
+print(f"[glambot] media folder: {MEDIA_DIR}")
 
 
 @asynccontextmanager
