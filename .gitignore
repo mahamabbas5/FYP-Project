@@ -24,3 +24,7 @@ osm_raw.csv
 # Operating system files
 .DS_Store
 Thumbs.db
+
+# Firebase client configuration
+app/mobile/google-services.json
+app/mobile/google-services (1).json

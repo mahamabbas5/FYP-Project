@@ -318,7 +318,9 @@ def classify_skin_tone(average_bgr):
     b, g, r = average_bgr
     lightness = 0.299 * r + 0.587 * g + 0.114 * b
     for category in SKIN_TONE_CATEGORIES:
-        if lightness >= category["max_lightness"]:
+        if lightness >= category["max_lightness"] or math.isclose(
+            lightness, category["max_lightness"], rel_tol=0.0, abs_tol=1e-12
+        ):
             return category, lightness
     return SKIN_TONE_CATEGORIES[-1], lightness
 
