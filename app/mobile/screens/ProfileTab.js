@@ -1,22 +1,34 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, Alert, ScrollView } from 'react-native';
+import {View,Text,TouchableOpacity,StyleSheet,ActivityIndicator,ScrollView,TextInput,} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { signOut } from 'firebase/auth';
 import { auth } from '../firebaseConfig';
+import { notify } from '../vendorApi';
+import { useAuthStatus } from '../AuthContext';
 
-const API_URL = 'http://localhost:5000';
+import { API_URL } from '../config';
 
 export default function ProfileTab() {
+  const { isGuest, exitGuest } = useAuthStatus();
   const [loggingOut, setLoggingOut] = useState(false);
   const [profile, setProfile] = useState(null);
   const [profileLoading, setProfileLoading] = useState(true);
   const [profileError, setProfileError] = useState('');
   const [styleDNA, setStyleDNA] = useState(null);
+  const [editing, setEditing] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editCity, setEditCity] = useState('');
+  const [editAge, setEditAge] = useState('');
 
   useEffect(() => {
     let isActive = true;
 
     const loadProfile = async () => {
+        if (isGuest) {
+          if (isActive) setProfileLoading(false);
+          return;
+        }
       const currentUser = auth.currentUser;
       if (!currentUser) {
         if (isActive) {
@@ -65,20 +77,84 @@ export default function ProfileTab() {
 
     loadProfile();
     return () => { isActive = false; };
-  }, []);
+  }, [isGuest]);
+
+  const handleEditProfile = () => {
+    setEditName(profile?.full_name || auth.currentUser?.displayName || '');
+    setEditCity(profile?.city || '');
+    setEditAge(profile?.age != null ? String(profile.age) : '');
+    setEditing(true);
+  };
+
+  const handleSaveProfile = async () => {
+  const parsedAge = Number(editAge);
+
+  if (!editName.trim()) {
+    notify('Missing name', 'Please enter your name.');
+    return;
+  }
+
+  if (!editCity.trim()) {
+    notify('Missing city', 'Please enter your city.');
+    return;
+  }
+
+  if (!editAge.trim() || !Number.isInteger(parsedAge) || parsedAge < 13 || parsedAge > 100) {
+    notify('Invalid age', 'Please enter an age between 13 and 100.');
+    return;
+  }
+
+  const currentUser = auth.currentUser;
+  if (!currentUser) {
+    notify('Session expired', 'Please sign in again.');
+    return;
+  }
+
+  setSavingProfile(true);
+
+  try {
+    const idToken = await currentUser.getIdToken();
+
+    const response = await fetch(`${API_URL}/api/users/profile`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        full_name: editName.trim(),
+        city: editCity.trim(),
+        age: parsedAge,
+      }),
+    });
+
+    if (!response.ok) {
+      throw new Error('Could not save your profile. Please try again.');
+    }
+
+    const updatedProfile = await response.json();
+      setProfile(updatedProfile);
+      setEditing(false);
+      notify('Profile updated', 'Your profile details have been saved.');
+    } catch (error) {
+      notify('Save failed', error.message);
+    } finally {
+      setSavingProfile(false);
+    }
+  };
 
   const handleLogout = async () => {
     try {
       await signOut(auth);
     } catch (error) {
-      Alert.alert('Logout failed', error.message);
+      notify('Logout failed', error.message);
     }
   };
 
   const handleLogoutAllDevices = async () => {
     const currentUser = auth.currentUser;
     if (!currentUser) {
-      Alert.alert('Session expired', 'Please sign in again.');
+      notify('Session expired', 'Please sign in again.');
       return;
     }
 
@@ -93,9 +169,30 @@ export default function ProfileTab() {
       await signOut(auth);
     } catch (error) {
       setLoggingOut(false);
-      Alert.alert('Something went wrong', error.message);
+      notify('Something went wrong', error.message);
     }
   };
+    if (isGuest) {
+      return (
+        <View style={styles.container}>
+          <View style={styles.avatarPlaceholder}>
+            <Ionicons name="person-outline" size={36} color="#8A6D3B" />
+          </View>
+
+          <Text style={styles.name}>Browsing as Guest</Text>
+          <Text style={styles.email}>
+            Create an account to save your profile and measurements.
+          </Text>
+
+          <TouchableOpacity
+            style={styles.logoutButton}
+            onPress={exitGuest}
+          >
+            <Text style={styles.logoutButtonText}>Sign In or Create Account</Text>
+          </TouchableOpacity>
+        </View>
+      );
+    }
 
   const identifier = auth.currentUser?.email || auth.currentUser?.phoneNumber || 'FitCheck User';
   const displayName = profile?.full_name || auth.currentUser?.displayName || identifier;
@@ -116,11 +213,72 @@ export default function ProfileTab() {
       </View>
 
       <Text style={styles.sectionTitle}>Personal Details</Text>
+      {!editing && !profileLoading && (
+        <TouchableOpacity
+          style={styles.editProfileButton}
+          onPress={handleEditProfile}
+        >
+          <Ionicons name="create-outline" size={18} color="#8A6D3B" />
+          <Text style={styles.editProfileButtonText}>Edit Profile</Text>
+        </TouchableOpacity>
+      )}
       {profileLoading ? (
         <ActivityIndicator color="#8A6D3B" style={styles.profileLoader} />
       ) : (
         <>
           {!!profileError && <Text style={styles.profileError}>{profileError}</Text>}
+          {editing ? (
+  <View style={styles.detailsCard}>
+    <Text style={styles.detailLabel}>FULL NAME</Text>
+    <TextInput
+      style={styles.editInput}
+      value={editName}
+      onChangeText={setEditName}
+      placeholder="Enter your name"
+      placeholderTextColor="#8A7F72"
+    />
+
+    <Text style={styles.detailLabel}>CITY</Text>
+      <TextInput
+        style={styles.editInput}
+        value={editCity}
+        onChangeText={setEditCity}
+        placeholder="Enter your city"
+        placeholderTextColor="#8A7F72"
+      />
+
+      <Text style={styles.detailLabel}>AGE</Text>
+      <TextInput
+        style={styles.editInput}
+        value={editAge}
+        onChangeText={setEditAge}
+        placeholder="Enter your age"
+        placeholderTextColor="#8A7F72"
+        keyboardType="number-pad"
+        maxLength={3}
+      />
+
+      <TouchableOpacity
+        style={styles.saveProfileButton}
+        onPress={handleSaveProfile}
+        disabled={savingProfile}
+      >
+        {savingProfile ? (
+          <ActivityIndicator color="#fff" />
+        ) : (
+          <Text style={styles.logoutButtonText}>Save Changes</Text>
+        )}
+      </TouchableOpacity>
+
+      <TouchableOpacity
+        style={styles.cancelEditButton}
+        onPress={() => setEditing(false)}
+        disabled={savingProfile}
+      >
+        <Text style={styles.cancelEditButtonText}>Cancel</Text>
+      </TouchableOpacity>
+    </View>
+  ) : (
           <View style={styles.detailsCard}>
             <View style={styles.detailRow}>
               <View style={styles.detailIcon}>
@@ -142,6 +300,7 @@ export default function ProfileTab() {
               </View>
             </View>
           </View>
+        )}
         </>
       )}
 
@@ -303,6 +462,53 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginTop: 4,
   },
+  editProfileButton: {
+  flexDirection: 'row',
+  alignItems: 'center',
+  alignSelf: 'flex-end',
+  marginBottom: 12,
+  gap: 6,
+},
+
+editProfileButtonText: {
+  color: '#8A6D3B',
+  fontSize: 14,
+  fontWeight: '600',
+},
+
+editInput: {
+  width: '100%',
+  backgroundColor: '#FBF1EA',
+  borderWidth: 1,
+  borderColor: '#E4D2C4',
+  borderRadius: 10,
+  paddingHorizontal: 12,
+  paddingVertical: 10,
+  color: '#3A2E2A',
+  fontSize: 14,
+  marginTop: 6,
+  marginBottom: 14,
+},
+
+saveProfileButton: {
+  backgroundColor: '#5C4A42',
+  borderRadius: 24,
+  paddingVertical: 13,
+  alignItems: 'center',
+  marginTop: 8,
+},
+
+cancelEditButton: {
+  paddingVertical: 12,
+  alignItems: 'center',
+},
+
+cancelEditButtonText: {
+  color: '#8A6D3B',
+  fontSize: 14,
+  fontWeight: '600',
+},
+
   logoutButton: {
     backgroundColor: '#5C4A42',
     borderRadius: 24,

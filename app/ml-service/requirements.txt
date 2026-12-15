@@ -1,0 +1,8 @@
+# FitCheck ML service (body measurements / skin tone) — FastAPI on port 8000
+# Python 3.10 – 3.12 recommended (mediapipe wheels).  Tested with 3.12.
+fastapi>=0.110
+uvicorn[standard]>=0.29
+python-multipart>=0.0.9
+numpy>=1.26
+opencv-python-headless>=4.9
+mediapipe>=0.10.14

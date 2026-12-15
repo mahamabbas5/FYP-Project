@@ -1,0 +1,10 @@
+* text=auto
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.task binary
+*.pyc binary
+*.ttf binary
+*.woff2 binary
