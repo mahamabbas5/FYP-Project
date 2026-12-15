@@ -54,7 +54,18 @@ def _load(device):
         os.makedirs(root, exist_ok=True)
     where = root if root else "the default Hugging Face cache in your user folder"
     print("[voice] model files are kept in: " + where)
-    m = WhisperModel(WHISPER_MODEL, device=device, compute_type=compute, download_root=root)
+
+    
+
+    model_path = os.path.join(
+        root,
+        "models--Systran--faster-whisper-large-v3",
+        "snapshots",
+        "edaa852ec7e145841d8ffdb056a99866b5f0a478"
+    )
+
+    m = WhisperModel(model_path, device=device, compute_type=compute)
+    
     if device == "cuda":
         # Many Windows PCs have an NVIDIA GPU but not the CUDA libraries (cublas/cudnn).
         # Run a tiny test now so we can fall back to CPU instead of failing on the first voice note.
