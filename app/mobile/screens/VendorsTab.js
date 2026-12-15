@@ -1,6 +1,6 @@
 ﻿// Replaces the "Vendors" placeholder in MainDrawer (Mockup M10: Vendor Discovery).
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, FlatList, TouchableOpacity, StyleSheet, ActivityIndicator, ScrollView } from 'react-native';
+import { View, Text, Image, FlatList, TouchableOpacity, StyleSheet, ActivityIndicator, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import { fetchVendors, CITIES, GARMENTS, SORTS, theme, badgeColor, trustColor, notify } from '../vendorApi';
@@ -48,6 +48,13 @@ export default function VendorsTab({ navigation }) {
 
   const renderItem = ({ item: v }) => (
     <TouchableOpacity style={s.card} onPress={() => navigation.navigate('VendorDetail', { id: v.id, garment })}>
+      {v.shop_photo_url ? (
+        <Image source={{ uri: v.shop_photo_url }} style={s.shopPhoto} />
+      ) : (
+        <View style={s.shopPhotoPlaceholder}>
+          <Ionicons name="storefront-outline" size={28} color={theme.muted} />
+        </View>
+      )}
       <View style={{ flex: 1 }}>
         <Text style={s.name} numberOfLines={1}>{v.name}</Text>
         <Text style={s.sub}>{v.vendor_type} | {v.city}{v.distance_km != null ? ` | ${v.distance_km} km` : ''}</Text>
@@ -115,6 +122,24 @@ const s = StyleSheet.create({
   chipText: { color: theme.accent, fontSize: 12, fontWeight: '600' },
   chipTextOn: { color: '#fff' },
   card: { flexDirection: 'row', backgroundColor: theme.card, borderRadius: 14, padding: 14, marginTop: 10, borderWidth: 1, borderColor: theme.line },
+  shopPhoto: {
+  width: 82,
+  height: 90,
+  borderRadius: 10,
+  marginRight: 12,
+  backgroundColor: theme.line,
+},
+shopPhotoPlaceholder: {
+  width: 82,
+  height: 90,
+  borderRadius: 10,
+  marginRight: 12,
+  backgroundColor: theme.bg,
+  borderWidth: 1,
+  borderColor: theme.line,
+  alignItems: 'center',
+  justifyContent: 'center',
+},
   name: { fontSize: 16, fontWeight: '700', color: theme.ink },
   sub: { fontSize: 12, color: theme.muted, marginTop: 2 },
   price: { fontSize: 12, color: theme.gold, fontWeight: '600', marginTop: 4 },

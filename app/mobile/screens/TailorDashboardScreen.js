@@ -10,9 +10,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { signOut } from 'firebase/auth';
 import { auth } from '../firebaseConfig';
+import * as ImagePicker from 'expo-image-picker';
+
 import {
   fetchMyTailor, fetchTailorRequests, fetchTailorReviews, updateTailorRequest,
-  theme, badgeColor, trustColor, notify,
+  uploadTailorShopPhoto,theme, badgeColor, trustColor, notify, fetchTailorPortfolioPhotos, uploadTailorPortfolioPhoto,
 } from '../vendorApi';
 
 const when = (iso) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
@@ -74,6 +76,7 @@ export default function TailorDashboardScreen({ navigation }) {
   const [shop, setShop] = useState(null);
   const [requests, setRequests] = useState([]);
   const [reviews, setReviews] = useState([]);
+  const [portfolioPhotos, setPortfolioPhotos] = useState([]);
   const [activeRequestTab, setActiveRequestTab] = useState('all');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -81,7 +84,72 @@ export default function TailorDashboardScreen({ navigation }) {
   const [replyDrafts, setReplyDrafts] = useState({});
   const [openReplyId, setOpenReplyId] = useState(null);           // UI only: which request has its reply box open
   const [updatingRequestId, setUpdatingRequestId] = useState(null);
+  const pickShopPhoto = async () => {
+    try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
 
+      if (!permission.granted) {
+        notify('Permission needed', 'Please allow access to your photos to choose a shop picture.');
+        return;
+      }
+
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.8,
+      });
+
+      if (result.canceled || !result.assets?.length) return;
+
+      const photo = result.assets[0];
+      const fileName = photo.fileName || `shop-photo-${Date.now()}.jpg`;
+      const mimeType = photo.mimeType || 'image/jpeg';
+
+      await uploadTailorShopPhoto(photo.uri, fileName, mimeType, photo.file);
+
+      notify('Success', 'Your shop photo has been uploaded.');
+
+      await load();
+    } catch (err) {
+      notify('Could not select photo', err.message);
+    }
+  };
+
+  const pickPortfolioPhoto = async () => {
+    try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+
+      if (!permission.granted) {
+        notify('Permission required', 'Please allow access to your photos.');
+        return;
+      }
+
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        quality: 0.8,
+      });
+
+      if (result.canceled || !result.assets?.length) return;
+
+      const photo = result.assets[0];
+      const fileName = photo.fileName || `work-${Date.now()}.jpg`;
+      const mimeType = photo.mimeType || 'image/jpeg';
+
+      await uploadTailorPortfolioPhoto(
+        photo.uri,
+        fileName,
+        mimeType,
+        photo.file
+      );
+
+      notify('Submitted', 'Your work photo has been submitted for admin approval.');
+      await load();
+    } catch (e) {
+      notify('Upload failed', e.message);
+    }
+  };
   const statusOf = (q) => q.status || 'pending';
   const filteredRequests = activeRequestTab === 'all' ? requests : requests.filter((q) => statusOf(q) === activeRequestTab);
   const counts = requests.reduce((a, q) => { const k = statusOf(q); a[k] = (a[k] || 0) + 1; return a; }, {});
@@ -93,8 +161,8 @@ export default function TailorDashboardScreen({ navigation }) {
   const load = useCallback(async () => {
     setError('');
     try {
-      const [p, r, reviewData] = await Promise.all([fetchMyTailor(), fetchTailorRequests(), fetchTailorReviews()]);
-      setShop(p); setRequests(r); setReviews(reviewData.reviews || []);
+      const [p, r, reviewData, portfolioData] = await Promise.all([fetchMyTailor(),fetchTailorRequests(),fetchTailorReviews(),fetchTailorPortfolioPhotos()]);
+      setShop(p); setRequests(r); setReviews(reviewData.reviews || []); setPortfolioPhotos(portfolioData.photos || []);
     } catch (e) { setError(e.message); }
     setLoading(false); setRefreshing(false);
   }, []);
@@ -158,7 +226,7 @@ export default function TailorDashboardScreen({ navigation }) {
 
   const specs = (shop.specialization || []).map(cap).join(', ');
   const hours = shop.opening_time && shop.closing_time ? `${fmtTime(shop.opening_time)} – ${fmtTime(shop.closing_time)}` : 'Not added';
-  const gallery = Array.isArray(shop.work_images) ? shop.work_images : [];   // shows photos if the backend ever sends them
+
   const initials = (shop.business_name || '?').split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
   const ringColor = trustColor(shop.trust_score || 0);
 
@@ -178,7 +246,15 @@ export default function TailorDashboardScreen({ navigation }) {
         {/* ---------- Shop header ---------- */}
         <View style={s.card}>
           <View style={s.headerRow}>
-            <View style={s.avatar}><Text style={s.avatarText}>{initials}</Text></View>
+            <TouchableOpacity onPress={pickShopPhoto} activeOpacity={0.8}>
+              {shop.shop_photo_url ? (
+                <Image source={{ uri: shop.shop_photo_url }} style={s.avatar} />
+              ) : (
+                <View style={s.avatar}>
+                  <Text style={s.avatarText}>{initials}</Text>
+                </View>
+              )}
+            </TouchableOpacity>
             <View style={{ flex: 1, paddingRight: 8 }}>
               <Text style={s.name} numberOfLines={2}>{shop.business_name}</Text>
               {!!specs && <Text style={s.subtitle} numberOfLines={1}>{specs}</Text>}
@@ -246,15 +322,53 @@ export default function TailorDashboardScreen({ navigation }) {
         </Section>
 
         {/* ---------- Work gallery ---------- */}
-        <Section title="Tailor's Work">
-          {gallery.length > 0 ? (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
-              {gallery.map((uri, i) => <Image key={`${uri}-${i}`} source={{ uri }} style={s.workImg} />)}
+        <Section
+          title="Tailor's Work"
+          right={
+            <TouchableOpacity
+              style={s.smallBtn}
+              onPress={pickPortfolioPhoto}
+            >
+              <Ionicons name="cloud-upload-outline" size={15} color="#FFFFFF" />
+              <Text style={s.smallBtnText}> Upload Photo</Text>
+            </TouchableOpacity>
+          }
+        >
+          {portfolioPhotos.length > 0 ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 10 }}
+            >
+              {portfolioPhotos.map((photo) => (
+                <View key={photo.id} style={{ width: 120 }}>
+                  {photo.url ? (
+                    <Image
+                      source={{ uri: photo.url }}
+                      style={s.workImg}
+                    />
+                  ) : (
+                    <View style={[s.workImg, s.emptyBox]}>
+                      <Ionicons name="image-outline" size={24} color={theme.muted} />
+                    </View>
+                  )}
+
+                  <Text style={s.emptyText}>
+                    {photo.approval_status === 'approved'
+                      ? 'Approved'
+                      : photo.approval_status === 'rejected'
+                      ? 'Rejected'
+                      : 'Pending approval'}
+                  </Text>
+                </View>
+              ))}
             </ScrollView>
           ) : (
             <View style={s.emptyBox}>
               <Ionicons name="images-outline" size={26} color={theme.muted} />
-              <Text style={s.emptyText}>No work photos yet. Photo upload will appear here once it is added to the app.</Text>
+              <Text style={s.emptyText}>
+                No work photos yet. Upload photos of your completed tailoring work.
+              </Text>
             </View>
           )}
         </Section>
@@ -397,7 +511,7 @@ const s = StyleSheet.create({
 
   card: { backgroundColor: '#FDF8F4', borderRadius: 16, padding: 16, borderWidth: 1, borderColor: theme.line },
   headerRow: { flexDirection: 'row', alignItems: 'center' },
-  avatar: { width: 64, height: 64, borderRadius: 32, backgroundColor: theme.accent, alignItems: 'center', justifyContent: 'center', marginRight: 12, borderWidth: 2, borderColor: theme.line },
+  avatar: { width: 64, height: 64, borderRadius: 32, backgroundColor: theme.accent, alignItems: 'center', justifyContent: 'center', marginRight: 12, borderWidth: 2, borderColor: theme.line, overflow: 'hidden' },
   avatarText: { color: '#fff', fontSize: 22, fontWeight: '800' },
   name: { fontSize: 18, fontWeight: '800', color: theme.ink },
   subtitle: { fontSize: 13, color: theme.ink, marginTop: 2 },

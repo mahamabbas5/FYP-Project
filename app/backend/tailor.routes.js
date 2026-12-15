@@ -1,7 +1,10 @@
-﻿// Tailor registration API. Mounted in index.js:
+// Tailor registration API. Mounted in index.js:
 //   app.use('/api/tailor', require('./tailor.routes')({ pool, verifyToken }));
 // A tailor account saves ONE profile (tailor_profiles) and we upsert ONE Module 8 vendors row for it.
 const express = require('express');
+const crypto = require('crypto');
+const multer = require('multer');
+const supabase = require('./supabase');
 
 const CITY_CENTERS = {
   islamabad: [33.6844, 73.0479], rawalpindi: [33.5973, 73.0479], lahore: [31.5204, 74.3587],
@@ -10,6 +13,62 @@ const CITY_CENTERS = {
 const CITY_NAMES = { islamabad: 'Islamabad', rawalpindi: 'Rawalpindi', lahore: 'Lahore', karachi: 'Karachi', faisalabad: 'Faisalabad' };
 const SPECS = ['shalwar kameez', 'lehenga', 'bridal', 'gharara', 'abaya', 'western', 'alterations'];
 const MAX_KM_FROM_CITY_CENTER = 70;
+const STORAGE_BUCKET = 'fitcheck-tailor-porfolio-images';
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: 5 * 1024 * 1024,
+  },
+  fileFilter: (req, file, cb) => {
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+
+    if (!allowedTypes.includes(file.mimetype)) {
+      return cb(new Error('Only JPEG, PNG, and WebP images are allowed.'));
+    }
+
+    cb(null, true);
+  },
+});
+
+function isValidImage(file) {
+  const buffer = file.buffer;
+
+  if (file.mimetype === 'image/jpeg') {
+    return buffer[0] === 0xFF &&
+      buffer[1] === 0xD8 &&
+      buffer[2] === 0xFF;
+  }
+
+  if (file.mimetype === 'image/png') {
+    return buffer.subarray(0, 8).equals(
+      Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+    );
+  }
+
+  if (file.mimetype === 'image/webp') {
+    return buffer.toString('ascii', 0, 4) === 'RIFF' &&
+      buffer.toString('ascii', 8, 12) === 'WEBP';
+  }
+
+  return false;
+}
+
+async function uploadImage(storagePath, file) {
+  const { data, error } = await supabase.storage
+    .from(STORAGE_BUCKET)
+    .upload(storagePath, file.buffer, {
+      contentType: file.mimetype,
+      upsert: false,
+    });
+
+  if (error) {
+    throw new Error(`Image upload failed: ${error.message}`);
+  }
+
+  return data.path;
+}
+
 
 function haversineKm(lat1, lng1, lat2, lng2) {
   const R = 6371, p = Math.PI / 180;
@@ -90,7 +149,21 @@ module.exports = function ({ pool, verifyToken }) {
          FROM tailor_profiles tp LEFT JOIN vendors v ON v.tailor_profile_id = tp.id
          WHERE tp.firebase_uid = $1`, [req.user.uid]);
       if (!rows.length) return res.status(404).json({ error: 'No tailor profile yet' });
-      res.json(rows[0]);
+      const profile = rows[0];
+
+      if (profile.shop_photo_path) {
+        const { data, error } = await supabase.storage
+          .from(STORAGE_BUCKET)
+          .createSignedUrl(profile.shop_photo_path, 3600);
+
+        if (error) {
+          console.error('Failed to create shop photo URL:', error.message);
+        } else {
+          profile.shop_photo_url = data.signedUrl;
+        }
+      }
+
+      res.json(profile);
     } catch (err) {
       console.error(err); res.status(500).json({ error: 'Failed to load tailor profile' });
     }
@@ -284,7 +357,188 @@ module.exports = function ({ pool, verifyToken }) {
     }
   });
 
+    // POST /api/tailor/shop-photo -> upload or replace my shop profile picture
+  r.post('/shop-photo', verifyToken, upload.single('photo'), async (req, res) => {
+    if (!req.file) {
+      return res.status(400).json({ error: 'Please select a shop photo.' });
+    }
+
+    if (!isValidImage(req.file)) {
+      return res.status(400).json({ error: 'The selected file is not a valid JPEG, PNG, or WebP image.' });
+    }
+
+    const client = await pool.connect();
+    let uploadedPath = null;
+    let transactionStarted = false;
+
+    try {
+      const profileResult = await client.query(
+        'SELECT id FROM tailor_profiles WHERE firebase_uid = $1',
+        [req.user.uid]
+      );
+
+      if (!profileResult.rows.length) {
+        return res.status(404).json({ error: 'Register your tailor profile before uploading a shop photo.' });
+      }
+
+      const profileId = profileResult.rows[0].id;
+      const extension = {
+        'image/jpeg': 'jpg',
+        'image/png': 'png',
+        'image/webp': 'webp',
+      }[req.file.mimetype];
+
+      const storagePath = `tailors/${profileId}/shop/${crypto.randomUUID()}.${extension}`;
+
+      uploadedPath = await uploadImage(storagePath, req.file);
+
+      await client.query('BEGIN');
+      transactionStarted = true;
+
+      await client.query(
+        'UPDATE tailor_profiles SET shop_photo_path = $1, updated_at = NOW() WHERE id = $2',
+        [uploadedPath, profileId]
+      );
+
+      await client.query(
+        'UPDATE vendors SET shop_photo_path = $1 WHERE tailor_profile_id = $2',
+        [uploadedPath, profileId]
+      );
+
+      await client.query('COMMIT');
+      transactionStarted = false;
+
+      res.json({
+        success: true,
+        message: 'Shop photo uploaded successfully.',
+        shop_photo_path: uploadedPath,
+      });
+    } catch (err) {
+        if (transactionStarted) {
+          await client.query('ROLLBACK').catch(() => {});
+        }
+
+        if (uploadedPath) {
+          const { error: cleanupError } = await supabase.storage
+            .from(STORAGE_BUCKET)
+            .remove([uploadedPath]);
+
+          if (cleanupError) {
+            console.error('Failed to clean up uploaded shop photo:', cleanupError.message);
+          }
+        }
+
+        console.error('Shop photo upload failed:', err.message);
+        res.status(500).json({ error: 'Failed to upload shop photo.' });
+    } finally {
+      client.release();
+    }
+  });
+
+  // GET /api/tailor/portfolio-photos -> list my uploaded work photos
+  r.get('/portfolio-photos', verifyToken, async (req, res) => {
+    try {
+      const result = await pool.query(
+        `SELECT pp.id, pp.storage_path, pp.approval_status,
+                pp.created_at, pp.updated_at
+         FROM portfolio_photos pp
+         JOIN tailor_profiles tp ON tp.id = pp.tailor_profile_id
+         WHERE tp.firebase_uid = $1
+         ORDER BY pp.created_at DESC`,
+        [req.user.uid]
+      );
+
+      const photos = await Promise.all(
+        result.rows.map(async (photo) => {
+          const { data, error } = await supabase.storage
+            .from(STORAGE_BUCKET)
+            .createSignedUrl(photo.storage_path, 3600);
+
+          if (error) {
+            console.error('Failed to sign portfolio photo URL:', error.message);
+            return { ...photo, url: null };
+          }
+
+          return { ...photo, url: data.signedUrl };
+        })
+      );
+
+      res.json({ photos });
+    } catch (err) {
+      console.error('Failed to load portfolio photos:', err.message);
+      res.status(500).json({ error: 'Failed to load work photos.' });
+    }
+  });
+
+  // POST /api/tailor/portfolio-photos -> upload a work photo for admin approval
+  r.post('/portfolio-photos', verifyToken, upload.single('photo'), async (req, res) => {
+    if (!req.file) {
+      return res.status(400).json({ error: 'Please select a work photo.' });
+    }
+
+    if (!isValidImage(req.file)) {
+      return res.status(400).json({
+        error: 'The selected file is not a valid JPEG, PNG, or WebP image.'
+      });
+    }
+
+    let uploadedPath = null;
+
+    try {
+      const profileResult = await pool.query(
+        'SELECT id FROM tailor_profiles WHERE firebase_uid = $1',
+        [req.user.uid]
+      );
+
+      if (!profileResult.rows.length) {
+        return res.status(404).json({
+          error: 'Register your tailor profile before uploading work photos.'
+        });
+      }
+
+      const profileId = profileResult.rows[0].id;
+
+      const extension = {
+        'image/jpeg': 'jpg',
+        'image/png': 'png',
+        'image/webp': 'webp',
+      }[req.file.mimetype];
+
+      const storagePath =
+        `tailors/${profileId}/portfolio/${crypto.randomUUID()}.${extension}`;
+
+      uploadedPath = await uploadImage(storagePath, req.file);
+
+      const result = await pool.query(
+        `INSERT INTO portfolio_photos
+          (tailor_profile_id, storage_path, approval_status)
+         VALUES ($1, $2, 'pending')
+         RETURNING id, approval_status, created_at`,
+        [profileId, uploadedPath]
+      );
+
+      res.status(201).json({
+        success: true,
+        message: 'Work photo uploaded and submitted for approval.',
+        photo: result.rows[0],
+      });
+    } catch (err) {
+      if (uploadedPath) {
+        const { error: cleanupError } = await supabase.storage
+          .from(STORAGE_BUCKET)
+          .remove([uploadedPath]);
+
+        if (cleanupError) {
+          console.error('Failed to clean up portfolio photo:', cleanupError.message);
+        }
+      }
+
+      console.error('Portfolio photo upload failed:', err.message);
+      res.status(500).json({ error: 'Failed to upload work photo.' });
+    }
+  });
 
   return r;
+
 };
 module.exports.validateProfile = validateProfile;

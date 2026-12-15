@@ -1,6 +1,7 @@
 ﻿// Module 8 - Tailor Discovery REST API. Mounted in index.js:
 //   app.use('/api/vendors', require('./vendors.routes')({ pool, verifyToken }));
 const express = require('express');
+const supabase = require('./supabase');
 
 const ML_URL = process.env.ML_URL || 'http://localhost:8000';
 const CITY_CENTERS = {
@@ -82,6 +83,23 @@ function localTrust({ rating, on_time_rate, alteration_accuracy, sentiment, revi
   return { trust_score: t, badge };
 }
 
+async function addShopPhotoUrl(v) {
+  if (!v.shop_photo_path) {
+    return { ...v, shop_photo_url: null };
+  }
+
+  const { data, error } = await supabase.storage
+    .from('fitcheck-tailor-porfolio-images')
+    .createSignedUrl(v.shop_photo_path, 3600);
+
+  if (error) {
+    console.error('Failed to create vendor shop photo URL:', error.message);
+    return { ...v, shop_photo_url: null };
+  }
+
+  return { ...v, shop_photo_url: data.signedUrl };
+}
+
 function publicVendor(v, extra = {}) {
   const { phone, opening_hours, created_at, ...rest } = v;     // phone only goes out on the detail route
   return { ...rest, opening_hours, ...extra };
@@ -120,13 +138,15 @@ module.exports = function ({ pool, verifyToken }) {
         [city || null, type || null, q || null]
       );
 
-      let list = rows.map((v) => {
+      let list = await Promise.all(rows.map(async (v) => {
         const km = hasPos ? haversineKm(lat, lng, v.lat, v.lng) : null;
-        return publicVendor(v, {
+        const vendor = publicVendor(v, {
           distance_km: km == null ? null : Math.round(km * 10) / 10,
           match_score: Math.round(100 * matchScore(v, { km, garment, budget })),
         });
-      });
+
+        return addShopPhotoUrl(vendor);
+      }));
       const by = {
         match: (a, b) => b.match_score - a.match_score,
         distance: (a, b) => (a.distance_km ?? 1e9) - (b.distance_km ?? 1e9),
@@ -171,11 +191,42 @@ module.exports = function ({ pool, verifyToken }) {
       const reviews = await pool.query(
         `SELECT id, rating, comment, on_time, alteration_ok, source, created_at
          FROM vendor_reviews WHERE vendor_id = $1 ORDER BY created_at DESC LIMIT 10`, [v.id]);
-      res.json(publicVendor(v, {
+            // Only approved portfolio photos are visible to customers.
+      const portfolioResult = await pool.query(
+        `SELECT id, storage_path
+         FROM portfolio_photos
+         WHERE tailor_profile_id = $1
+           AND approval_status = 'approved'
+         ORDER BY created_at DESC`,
+        [v.tailor_profile_id]
+      );
+
+      const workImages = await Promise.all(
+        portfolioResult.rows.map(async (photo) => {
+          const { data, error } = await supabase.storage
+            .from('fitcheck-tailor-porfolio-images')
+            .createSignedUrl(photo.storage_path, 3600);
+
+          if (error) {
+            console.error('Failed to sign approved portfolio photo:', error.message);
+            return null;
+          }
+
+          return {
+            id: photo.id,
+            url: data.signedUrl,
+          };
+        })
+      );
+      const vendor = publicVendor(v, {
         phone: v.verified ? v.phone || null : null,
         insight: insight(v, req.query.garment),
         reviews: reviews.rows,
-      }));
+        work_images: workImages.filter(Boolean),
+      });
+
+      res.json(await addShopPhotoUrl(vendor));
+
     } catch (err) {
       console.error(err); res.status(500).json({ error: 'Failed to load vendor' });
     }

@@ -33,6 +33,37 @@ async function request(path, options = {}) {
   if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
   return data;
 }
+
+export async function uploadTailorPortfolioPhoto(imageUri, fileName, mimeType, imageFile) {
+  const token = await auth.currentUser?.getIdToken();
+
+  const formData = new FormData();
+
+  if (Platform.OS === 'web' && imageFile) {
+    formData.append('photo', imageFile, fileName);
+  } else {
+    formData.append('photo', {
+      uri: imageUri,
+      name: fileName,
+      type: mimeType,
+    });
+  }
+
+  const res = await fetch(`${API_URL}/api/tailor/portfolio-photos`, {
+    method: 'POST',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: formData,
+  });
+
+  const data = await res.json().catch(() => ({}));
+
+  if (!res.ok) {
+    throw new Error(data.error || `Upload failed (${res.status})`);
+  }
+
+  return data;
+}
+
 const qs = (o) => Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== '')
   .map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
 
@@ -60,7 +91,43 @@ export async function fetchMyTailor({ signal } = {}) {
   return data;
 }
 
+export const fetchTailorPortfolioPhotos = () =>
+  request('/api/tailor/portfolio-photos');
+
 export const saveTailorProfile = (body) => request('/api/tailor/profile', { method: 'PUT', body: JSON.stringify(body) });
+
+
+export async function uploadTailorShopPhoto(imageUri, fileName, mimeType, imageFile) {
+  const token = await auth.currentUser?.getIdToken();
+
+  const formData = new FormData();
+
+  if (Platform.OS === 'web' && imageFile) {
+    formData.append('photo', imageFile, fileName);
+  } else {
+    formData.append('photo', {
+      uri: imageUri,
+      name: fileName,
+      type: mimeType,
+    });
+  }
+
+  const res = await fetch(`${API_URL}/api/tailor/shop-photo`, {
+    method: 'POST',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: formData,
+  });
+
+  const data = await res.json().catch(() => ({}));
+
+  if (!res.ok) {
+    throw new Error(data.error || `Upload failed (${res.status})`);
+  }
+
+  return data;
+}
+
+
 export const fetchTailorRequests = () => request('/api/tailor/requests');
 export const fetchTailorReviews = () => request('/api/tailor/reviews');
 export const updateTailorRequest = (id, body) =>

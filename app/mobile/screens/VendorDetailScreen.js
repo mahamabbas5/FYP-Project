@@ -277,7 +277,17 @@ export default function VendorDetailScreen({ navigation, route }) {
           {/* ---------- Profile header ---------- */}
           <View style={s.card}>
             <View style={s.headerRow}>
-              <View style={s.avatar}><Text style={s.avatarText}>{initials}</Text></View>
+              {v.shop_photo_url ? (
+                <Image
+                  source={{ uri: v.shop_photo_url }}
+                  style={s.avatar}
+                  resizeMode="cover"
+                />
+              ) : (
+                <View style={s.avatar}>
+                  <Text style={s.avatarText}>{initials}</Text>
+                </View>
+              )}
               <View style={{ flex: 1, paddingRight: 8 }}>
                 <Text style={s.name} numberOfLines={2}>{v.name}</Text>
                 {!!specs && <Text style={s.subtitle} numberOfLines={1}>{specs}</Text>}
