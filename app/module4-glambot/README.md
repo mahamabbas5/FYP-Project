@@ -77,3 +77,15 @@ Change the location with `GLAMBOT_MEDIA_DIR=` in `.env`. Because the folder is l
 - While Glam Bot is writing, the send button becomes a stop button. Stopping saves what was written plus "Terminated by user."
 - Replies keep running on the server if you switch chats or refresh. Come back and the finished reply is there.
 - Refreshing a tab reopens the chat you were in; a new browser or tab starts a fresh chat.
+
+## Getting better answers
+- **Chat quality, especially Urdu and Roman Urdu:** the default `gemma3:4b` is the smallest model. If your PC has 16 GB of RAM,
+  run `ollama pull gemma3:12b` and set `OLLAMA_MODEL=gemma3:12b` in `.env`. It understands requests and writes Urdu far better.
+- **Voice accuracy:** `WHISPER_MODEL=large-v3` is clearly better for Urdu than `medium`, but slower on a CPU.
+- Glam Bot checks every reply's language: an Urdu-script reply must contain no English letters, and an English or
+  Roman Urdu reply must contain no Urdu script. A mixed reply is rewritten automatically before it is saved.
+
+## Shortcuts, budget and occasions
+- The shortcut buttons under the chat stay on screen after every reply (scroll sideways to see all 9). "Same in blue" is added at the front right after an outfit, try-on or sketch.
+- A budget message ("my budget is 30000") is answered with how to divide that money (outfit, stitching, dupatta, footwear, jewellery, makeup, spare). The amounts are calculated in code and always add up exactly; the percentages are in `BUDGET_SPLITS` in `intent_router_llm.py`.
+- Which outfits suit which occasion (for example no lehenga for Eid) is the "Occasion guide" inside `SYSTEM_PROMPT` in `intent_router_llm.py`. Edit it there.
