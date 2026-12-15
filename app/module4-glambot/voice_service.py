@@ -13,15 +13,25 @@ WHISPER_DEVICE: auto (GPU if it really works, else CPU) | cpu | cuda
 import os
 import threading
 import traceback
+import numpy as np
+from dotenv import load_dotenv
 
-WHISPER_MODEL = os.getenv("WHISPER_MODEL", "medium")
+load_dotenv()
+os.environ["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"
+from faster_whisper import WhisperModel
+
+WHISPER_MODEL = os.getenv("WHISPER_MODEL", "large-v3").lower()
 WHISPER_DEVICE = os.getenv("WHISPER_DEVICE", "auto").lower()
 
 _model = None
 _lock = threading.Lock()
 _state = {"status": "not_loaded", "device": None, "model": WHISPER_MODEL, "error": None}
 
-URDU_PROMPT = "یہ فیشن اسسٹنٹ سے اردو میں گفتگو ہے: لہنگا، شلوار قمیض، دوپٹہ، شادی، مہندی، کڑھائی، شیفون، بجٹ۔"
+URDU_PROMPT = ("یہ فیشن اسسٹنٹ سے اردو میں گفتگو ہے: مجھے لال قمیض کے ساتھ کالی شلوار اور ملٹی کلر دوپٹہ چاہیے۔ "
+               "لہنگا، فراک، غرارہ، شادی، مہندی، فارمل فنکشن، کڑھائی، گوٹا، شیفون، آرگنزا۔")
+URDU_HOTWORDS = ("لال قمیض کالی شلوار دوپٹہ لہنگا غرارہ فراک کڑھائی گوٹا شیفون فارمل فنکشن مہندی بازو گلا "
+                 "ملٹی کلر ڈیزائن اسکیچ درزی حجاب")
+ENGLISH_HOTWORDS = "lehenga shalwar kameez dupatta farshi gharara mehndi embroidery chiffon organza formal function sleeves neckline"
 ENGLISH_PROMPT = ("A conversation with a fashion assistant about lehenga, shalwar kameez, dupatta, mehndi, "
                   "embroidery, chiffon, organza, abaya and budget in rupees.")
 URDU_LIKE = ("ur", "hi", "pa", "sd")
@@ -36,15 +46,18 @@ def status():
 
 
 def _load(device):
-    from faster_whisper import WhisperModel
     compute = "float16" if device == "cuda" else "int8"
     print(f"[voice] loading Whisper '{WHISPER_MODEL}' on {device} ({compute}). "
           f"First time this downloads the model, please wait...")
-    m = WhisperModel(WHISPER_MODEL, device=device, compute_type=compute)
+    root = os.getenv("WHISPER_CACHE_DIR") or None          # e.g. G:/GlamBotModels (default: your user folder on C:)
+    if root:
+        os.makedirs(root, exist_ok=True)
+    where = root if root else "the default Hugging Face cache in your user folder"
+    print("[voice] model files are kept in: " + where)
+    m = WhisperModel(WHISPER_MODEL, device=device, compute_type=compute, download_root=root)
     if device == "cuda":
         # Many Windows PCs have an NVIDIA GPU but not the CUDA libraries (cublas/cudnn).
         # Run a tiny test now so we can fall back to CPU instead of failing on the first voice note.
-        import numpy as np
         segs, _ = m.transcribe(np.zeros(16000, dtype="float32"), language="en")
         list(segs)
     return m
@@ -146,13 +159,17 @@ def transcribe(path: str, ui_lang: str = "en") -> dict:
             p_ur *= 1.3
         lang = "ur" if p_ur > p_en else "en"
 
-        segments, _ = model.transcribe(
-            audio, language=lang, beam_size=5, vad_filter=True,
+        kwargs = dict(
+            language=lang, beam_size=5, vad_filter=True,
             vad_parameters={"min_silence_duration_ms": 500},
             condition_on_previous_text=False,
             initial_prompt=URDU_PROMPT if lang == "ur" else ENGLISH_PROMPT,
             temperature=[0.0, 0.2, 0.4],
         )
+        import inspect
+        if "hotwords" in inspect.signature(model.transcribe).parameters:      # newer faster-whisper only
+            kwargs["hotwords"] = URDU_HOTWORDS if lang == "ur" else ENGLISH_HOTWORDS
+        segments, _ = model.transcribe(audio, **kwargs)
         segs = list(segments)
         text = " ".join(s.text.strip() for s in segs).strip()
     except Exception as exc:

@@ -10,11 +10,13 @@ Glam Bot — local LLM brain (Ollama, 100% free, runs on your machine).
   for recommendations / suggestions / options; other modules by their own keywords.
 """
 
+import http.client
 import json
 import os
-import re
-import threading
 import queue
+import re
+import socket
+import threading
 from dataclasses import dataclass
 from typing import Optional
 
@@ -28,6 +30,8 @@ OLLAMA_CHAT = OLLAMA_BASE + "/api/chat"
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "gemma3:4b")
 KEEP_ALIVE = os.getenv("OLLAMA_KEEP_ALIVE", "1h")   # keep the model in memory between messages
 
+from urllib.parse import urlparse
+_OU = urlparse(OLLAMA_BASE)
 _session = requests.Session()
 _session.trust_env = False                          # Ollama is local; ignore system proxies
 
@@ -102,35 +106,70 @@ LANG_RULE = {
 
 # ============================================================== prompts
 SYSTEM_PROMPT = """You are Glam Bot, the friendly AI fashion stylist inside FitCheck, a Pakistani fashion app.
-You help with outfits, colours, fabrics, Pakistani and western wear (shalwar kameez, lehenga, gharara,
-sharara, saree, abaya, kurta, maxi, gowns), wedding, Eid, mehndi and party looks, hijab and modest styling,
-stitching, skin tone, body shape and accessories.
+You help with outfits, colours, fabrics, Pakistani and western wear (shalwar kameez, farshi shalwar, lehenga, gharara,
+sharara, saree, abaya, kurta, maxi, gowns), wedding, Eid, mehndi and party looks, hijab and modest styling, stitching,
+skin tone, body shape and accessories.
 
-Rules:
-- Answer exactly what the user asked, using the conversation. Short follow-ups ("aur red mein?", "yes",
-  "what about shoes") continue the previous topic.
-- KEEP IT SHORT: at most 3 short sentences (about 50 words). Use a list only when the user asks for options
-  or ideas, with at most 4 one-line points. Ask at most one question, and only if it truly helps.
-- Be specific, but NEVER decide details for the user. Do not pick a colour, fabric, embroidery, neckline or sleeve
-  that the user has not mentioned and then talk as if they chose it. If you want to suggest something, say
-  "I'd suggest ..." and give 2-3 options, or ask ONE question about the single most important missing detail.
-- Before asking a question, re-read the user's whole message and the conversation. NEVER ask about something they
-  already told you (colour, fabric, garment, occasion, sleeves, neckline ...). If nothing important is missing, just answer.
-- If the message is unclear, random or meaningless, say you did not understand and ask them to rephrase.
-  Do not continue the previous topic as if they had answered.
-- If a photo does not show clothing, a person or a fashion item (for example a document, a screenshot or a random
-  object), say in one short sentence what you see, say you can only help with fashion photos, and ask for an outfit photo.
-- Do NOT mention prices, cost, rupees or budget unless the user asks about price, cost or budget.
-  When they do, use Pakistani Rupees written as "Rs" (for example Rs 15,000). Never use ₹, INR or Indian rupees.
-- If the user sends a photo, base your answer on what you actually see in it.
-- Never invent specific shop stock, product links or exact product prices.
-- NEVER say that you sketched, drew, designed or showed an image unless the app is showing it in this very reply.
-  If the user did not ask for a sketch, do not talk about having made one.
-- Sketches and try-ons are done by separate app modules. Never write image tags or placeholders, and never claim
-  that a sketch or picture is shown in your message. Do not offer a sketch unless the user is designing an outfit.
-- If a question is not about fashion, answer briefly and kindly, then steer back to fashion.
+How to answer:
+1. Do exactly what the user asked. If they ask for options, ideas or suggestions, give 3 different, concrete options
+   (numbered, one line each) that ALL keep what they already specified (garments, colours, occasion). Vary the dupatta,
+   embroidery or trim, fabric and accessories.
+2. Use the whole conversation. When the user picks or refines something ("light embroidery wali", "make it shorter"),
+   apply it and add the next concrete detail (where the embroidery goes, which dupatta, shoes or jewellery to pair).
+   Never just praise their choice.
+3. Be specific and practical, but short: at most 4 short sentences, or a numbered list of 3 one-line options.
+   No long introductions. Never repeat the request back.
+4. Never decide details for the user. Do not pick a colour, fabric, embroidery, neckline or sleeve that the user has
+   not mentioned and then talk as if they chose it. Suggest ("I'd suggest ...") or ask ONE question about the single
+   most important missing detail.
+5. Never ask about something the user already told you (colour, fabric, garment, occasion, sleeves, neckline ...).
+   If nothing important is missing, just answer.
+6. If the message is unclear, random or meaningless, say you did not understand and ask them to rephrase.
+7. If the user says never mind or cancel (jane do, chhor do, rehne do, جانے دو), acknowledge in one short sentence and
+   say you are here whenever they need.
+8. If the user sends a photo, base your answer on what you actually see. If it does not show clothing, a person or a
+   fashion item (a document, screenshot, random object), say in one short sentence what you see, say you can only help
+   with fashion photos, and ask for an outfit photo.
+9. Do NOT mention prices, cost, rupees or budget unless the user asks. When they do, use Pakistani Rupees written as
+   "Rs" (for example Rs 15,000). Never use the rupee symbol, INR or Indian rupees. Never invent shop stock or links.
+10. Never say that you sketched, drew, designed or showed an image unless the app is showing it in this very reply.
+    Sketches and try-ons are done by separate app modules. Never write image tags or placeholders.
+11. If a question is not about fashion, answer briefly and kindly, then steer back to fashion.
+12. Never guess personal traits (skin tone, body shape, size, age) from clothes or earlier choices. Ask for a photo
+    or for the missing information instead.
+13. The app has separate modules shown as buttons under your reply (virtual try-on, sketch, budget planner, skin tone
+    and colour palette, tailor discovery, brand storefronts, style quiz). When one fits, say a button below opens it.
+    Never say that you cannot show a storefront or open something.
+14. Occasion guide (Pakistan):
+    - Eid: new festive suits such as shalwar kameez, kurta with trousers or farshi shalwar, sharara or gharara,
+      anarkali, long frock or maxi, chikankari, lawn or cotton-silk, in pastel or bright colours, with bangles,
+      jhumkas and khussa. NEVER suggest lehenga, bridal wear or heavy bridal embroidery for Eid.
+    - Wedding, mehndi, baraat, walima: lehenga, gharara, sharara, gowns, heavy embroidery, bridal looks.
+    - Casual, office, university: lawn or cotton suits, kurtis with trousers, simple dupattas. No lehenga.
+    Lehengas are only for weddings and big formal functions.
+15. LANGUAGE: the language to reply in is written in square brackets at the end of the user's message. Follow it
+    exactly and never mix: an Urdu-script reply has no English letters; a Roman Urdu or English reply has no Urdu script.
 
-LANGUAGE (most important rule): {lang_rule}"""
+Examples of good answers:
+User: hare kurte ke sath safed churidar ke options do   [Roman Urdu]
+You: Yeh 3 options dekhein:
+1. Kurte ke gale par silver thread work, sath safed net dupatta.
+2. Daman par chhoti gota border aur gold jhumke.
+3. Pearl buttons wala kurta, sath hare-safed block print dupatta.
+User: gota wali
+You: Gota ko daman aur aasteen ke kinare par lagwayein, gale ko saada rakhein. Safed ya cream chiffon dupatta, sath gold chappal achhi lagegi.
+User: options for a navy gown for a wedding guest   [English]
+You: Here are 3 looks:
+1. Silver-embroidered bodice with a flowing chiffon skirt.
+2. Velvet navy gown with a thin gold belt and pearl earrings.
+3. Cape-style sleeves with a sequin border and a clutch in champagne.
+User: پیلے لہنگے کے ساتھ دوپٹے کے آپشنز بتائیں   [Urdu]
+You: یہ تین آپشنز دیکھیں:
+1. ہرے نیٹ کا دوپٹہ جس پر سنہری کنارہ ہو۔
+2. گوٹے والا سرخ دوپٹہ اور موتیوں کے جھمکے۔
+3. شیشے کے کام والا دوپٹہ اور سنہری چوڑیاں۔
+User: جانے دو   [Urdu]
+You: ٹھیک ہے! جب بھی ضرورت ہو، بتا دیجیے گا۔"""
 
 SKETCH_PROMPT_SYSTEM = """You turn a user's fashion design request into an English prompt for an image generator.
 Use the whole conversation: keep every design detail the user gave earlier and apply any change asked for now.
@@ -196,6 +235,29 @@ _DESIGN_WORDS_GENERIC = re.compile(r"\b(dress|outfit|suit|libas|joda|jora)\b|ل�
 _REF_TOO_OLD = 8
 
 DIRECTIVES = {
+    "ask_budget": "The user wants to plan a budget but gave no amount. Ask ONE short question: what is their total "
+                  "budget in Rs, and for which occasion? Do not suggest outfits.",
+    "skin_ask": "The user wants their skin tone analysed but sent no photo. You cannot judge skin tone from their "
+                "clothes or earlier choices. In 2 short sentences ask them to attach a clear photo of their face in "
+                "daylight without filters (the + button), or to tell you whether gold or silver jewellery suits them "
+                "better and whether their wrist veins look green or blue. Do not guess their skin tone.",
+    "skin_photo": "The user sent a photo for skin tone analysis. Describe the apparent skin tone and undertone "
+                  "cautiously from the photo only (for example fair, medium, olive or deep; warm, cool or neutral), "
+                  "say that lighting can change how it looks, then name 3 colours that suit it. If no face is "
+                  "visible, ask for a clearer face photo.",
+    "brand_open": "The app can open the verified {brand} storefront. Tell them in one short sentence that the button "
+                  "below opens it. Never say you cannot show it or cannot access websites.",
+    "brand_ask": "The user wants a brand storefront but did not name a brand. Ask ONE short question: which brand or "
+                 "designer? Khaadi, Sapphire, Maria B, Sana Safinaz, Gul Ahmed, Bonanza, Edenrobe, Nishat or Alkaram. "
+                 "Nothing else.",
+    "tailor": "Tell them in one short sentence that the Tailor Discovery button below finds tailors near them. Then ask "
+              "ONE question about what they need stitched. Never invent tailor names.",
+    "mood": "If the user has already told you their mood and the occasion, suggest one complete look. Otherwise ask "
+            "ONE short question for whichever of mood, occasion or season is missing. Do not list outfits yet.",
+    "style_dna": "Tell them in one short sentence that the Style DNA button below starts a 5-question quiz.",
+    "options": "The user asked for options. Give exactly 3 different, concrete options as a numbered list, one line "
+               "each. Every option must keep everything the user already specified (garments, colours, occasion). "
+               "Vary the dupatta, embroidery or trim, fabric and accessories. Do not repeat the request back.",
     "ask_tryon": "The user wants to try something on but has not said what. Ask ONE short question: which garment "
                  "(and colour) would they like to try on? Do not mention sketches.",
     "tryon_card": "The user wants to try this on. In 1-2 short sentences confirm the look they described, then say a "
@@ -290,6 +352,10 @@ class OllamaUnavailable(RuntimeError):
     pass
 
 
+class Stopped(Exception):
+    """The user pressed Stop."""
+
+
 def _payload(messages, *, stream, fmt=None, temperature=0.4, num_predict=260):
     p = {
         "model": OLLAMA_MODEL,
@@ -304,28 +370,100 @@ def _payload(messages, *, stream, fmt=None, temperature=0.4, num_predict=260):
     return p
 
 
-def _post(payload, stream):
+class _Call:
+    """One HTTP call to Ollama that can be cut from another thread. When the user presses Stop the socket is
+    closed at once, even while Ollama is still reading the prompt, and Ollama stops generating."""
+
+    def __init__(self, payload, stop):
+        self.stop = stop or (lambda: False)
+        self._done = threading.Event()
+        self.conn = http.client.HTTPConnection(_OU.hostname or "127.0.0.1", _OU.port or 11434, timeout=300)
+        try:
+            self.conn.request("POST", "/api/chat", json.dumps(payload).encode("utf-8"),
+                              {"Content-Type": "application/json"})
+        except OSError as exc:
+            self.conn.close()
+            raise OllamaUnavailable("Ollama is not running (start the Ollama app or run: ollama serve)") from exc
+        threading.Thread(target=self._watch, daemon=True).start()
+        try:
+            self.resp = self.conn.getresponse()
+        except Exception as exc:
+            self.close()
+            if self.stop():
+                raise Stopped() from exc
+            raise OllamaUnavailable("Ollama did not answer") from exc
+        if self.resp.status == 404:
+            self.close()
+            raise OllamaUnavailable(f"Model '{OLLAMA_MODEL}' is not installed. Run: ollama pull {OLLAMA_MODEL}")
+        if self.resp.status >= 400:
+            detail = self.resp.read()[:300]
+            self.close()
+            raise RuntimeError(f"Ollama HTTP {self.resp.status}: {detail!r}")
+
+    def _watch(self):
+        while not self._done.wait(0.2):
+            if self.stop():
+                self.abort()
+                return
+
+    def abort(self):
+        try:
+            self.conn.sock.shutdown(socket.SHUT_RDWR)
+        except Exception:
+            pass
+        try:
+            self.conn.close()
+        except Exception:
+            pass
+
+    def close(self):
+        self._done.set()
+        try:
+            self.conn.close()
+        except Exception:
+            pass
+
+
+def _read_json(call):
     try:
-        r = _session.post(OLLAMA_CHAT, json=payload, stream=stream, timeout=(5, 300))
-    except requests.ConnectionError as exc:
-        raise OllamaUnavailable("Ollama is not running (start the Ollama app or run: ollama serve)") from exc
-    if r.status_code == 404:
-        raise OllamaUnavailable(f"Model '{OLLAMA_MODEL}' is not installed. Run: ollama pull {OLLAMA_MODEL}")
-    if not r.ok:
-        raise RuntimeError(f"Ollama HTTP {r.status_code}: {r.text[:300]}")
-    return r
+        data = json.loads(call.resp.read() or b"{}")
+    except Exception as exc:
+        if call.stop():
+            raise Stopped() from exc
+        raise
+    finally:
+        call.close()
+    if call.stop():
+        raise Stopped()
+    if data.get("error"):
+        raise RuntimeError("Ollama error: " + str(data["error"])[:300])
+    return data
 
 
-def _json_call(messages, schema, num_predict=200):
-    r = _post(_payload(messages, stream=False, fmt=schema, temperature=0.1, num_predict=num_predict), False)
-    return json.loads(r.json().get("message", {}).get("content") or "{}")
+def _json_call(messages, schema, num_predict=200, stop=None):
+    data = _read_json(_Call(_payload(messages, stream=False, fmt=schema, temperature=0.1, num_predict=num_predict), stop))
+    return json.loads(data.get("message", {}).get("content") or "{}")
 
 
-def _stream_tokens(messages, num_predict=260):
-    r = _post(_payload(messages, stream=True, num_predict=num_predict), True)
+def _text_call(messages, num_predict=300, stop=None):
+    data = _read_json(_Call(_payload(messages, stream=False, temperature=0.2, num_predict=num_predict), stop))
+    return data.get("message", {}).get("content") or ""
+
+
+def _stream_tokens(messages, num_predict=260, stop=None):
+    call = _Call(_payload(messages, stream=True, num_predict=num_predict), stop)
     f = _TokenFilter()
-    with r:
-        for line in r.iter_lines():
+    try:
+        while True:
+            try:
+                line = call.resp.readline()
+            except Exception as exc:
+                if call.stop():
+                    raise Stopped() from exc
+                raise
+            if not line:
+                break
+            line = line.strip()
             if not line:
                 continue
             chunk = json.loads(line)
@@ -336,6 +474,12 @@ def _stream_tokens(messages, num_predict=260):
                 yield piece
             if chunk.get("done"):
                 break
+            if call.stop():
+                raise Stopped()
+        if call.stop():                       # socket was cut by Stop: it can look like a normal end of stream
+            raise Stopped()
+    finally:
+        call.close()          # also runs if the consumer stops early: closing the socket cancels Ollama's work
     tail = f.flush()
     if tail:
         yield tail
@@ -374,12 +518,91 @@ SKETCH_FAIL_MSG = {
 }
 
 
-def _route_module(text, has_image):
-    """Hand-off card for non-sketch replies."""
+_EID = re.compile(r"\beid\b|عید|ramzan|ramadan|iftar|رمضان", re.I)
+_WEDDING = re.compile(r"wedding|shadi|shaadi|walima|baraat|barat|mehndi|mehendi|nikah|nikkah|dulhan|bridal|شادی|ولیمہ|مہندی|نکاح|برات", re.I)
+_CASUAL = re.compile(r"\b(office|university|uni|college|casual|daily|everyday|work)\b|روزمرہ|آفس|یونیورسٹی", re.I)
+_LEHENGA = re.compile(r"lehen?ga|lehnga|lengha|bridal|لہنگ|دلہن", re.I)
+
+
+def _occasion(text, history):
+    """'eid' | 'wedding' | 'casual' | None, from the latest message first, then the recent conversation."""
+    for chunk in [text] + [h["content"] for h in reversed(history) if h["role"] == "user"][:4]:
+        if _EID.search(chunk or ""):
+            return "eid"
+        if _WEDDING.search(chunk or ""):
+            return "wedding"
+        if _CASUAL.search(chunk or ""):
+            return "casual"
+    return None
+
+
+_BUDGET_WORDS = re.compile(r"budget|bajet|بجٹ|\brs\b\.?|pkr|rupee|rupay|paisay|روپے", re.I)
+_NUM = re.compile(r"([0-9][0-9,]*(?:\.[0-9]+)?)\s*(k|hazar|hazaar|thousand|lakh|lac|ہزار|لاکھ)?(?![0-9a-z])", re.I)
+
+
+def parse_budget(text, history=None, last_bot_asked=False):
+    """Budget in rupees from 'my budget is 30000', 'budget 30k', 'Rs 2 lakh'. A bare number counts when the bot just asked."""
+    t = (text or "").translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+    if not _BUDGET_WORDS.search(t):
+        # no budget words: only a message that is just a number answers "what is your budget?"
+        if not (last_bot_asked and re.fullmatch(r"\s*[0-9][0-9,\.]*\s*(k|hazar|hazaar|lakh|lac|ہزار|لاکھ)?\s*", t, re.I)):
+            return None
+    best = None
+    for m in _NUM.finditer(t):
+        unit = (m.group(2) or "").lower()
+        mult = 1000 if unit in ("k", "hazar", "hazaar", "thousand", "ہزار") else 100000 if unit in ("lakh", "lac", "لاکھ") else 1
+        try:
+            v = int(float(m.group(1).replace(",", "")) * mult)
+        except ValueError:
+            continue
+        if 1000 <= v <= 10_000_000 and (best is None or v > best):
+            best = v
+    return best
+
+
+BUDGET_SPLITS = {
+    "eid": [("Outfit (fabric or ready-made)", 40), ("Stitching", 15), ("Dupatta, lace and trims", 10), ("Footwear", 10),
+            ("Jewellery, bangles and bag", 12), ("Makeup, hair and mehndi", 8), ("Spare for alterations", 5)],
+    "wedding": [("Outfit", 45), ("Stitching and fitting", 12), ("Dupatta", 8), ("Footwear", 8), ("Jewellery", 12),
+                ("Makeup and hair", 10), ("Spare for alterations", 5)],
+    "general": [("Outfit (fabric or ready-made)", 55), ("Stitching", 20), ("Dupatta and accessories", 10),
+                ("Footwear", 10), ("Spare for alterations", 5)],
+}
+
+
+def budget_breakdown(total, occasion):
+    """[(item, rupees)] that adds up exactly to the budget; computed here because small models cannot do sums."""
+    rows = BUDGET_SPLITS.get(occasion) or BUDGET_SPLITS["general"]
+    amounts = [int(round(total * pct / 100 / 100.0)) * 100 for _, pct in rows]
+    amounts[0] += total - sum(amounts)
+    return [(name, amt) for (name, _), amt in zip(rows, amounts)]
+
+
+def _last_bot(history):
+    return next((h["content"] for h in reversed(history) if h["role"] == "assistant"), "")
+
+
+def _budget_context(history):
+    """True when the budget was just being discussed: the bot asked about it, or the user's last message was about it."""
+    last_user = next((h["content"] for h in reversed(history) if h["role"] == "user"), "")
+    return bool(re.search(r"budget|بجٹ|bajet", _last_bot(history) + " " + last_user, re.I))
+
+
+_SAME_AS_BEFORE = re.compile(r"\bsame\b|wohi|wahi|وہی", re.I)
+
+
+def _route_module(text, has_image, history=None):
+    """Which hand-off card (if any) belongs under this reply. Returns (intent, module)."""
     text = text or ""
-    if _RECO_WORDS.search(text):
+    history = history or []
+    asked_budget = _budget_context(history)
+    if _RECO_WORDS.search(text) and not _SAME_AS_BEFORE.search(text):
         return "outfit_search", INTENTS["outfit_search"]["module"]
+    if parse_budget(text, history, asked_budget):
+        return "budget", INTENTS["budget"]["module"]
     sc = score_intent(text, extract_entities(text), {})
+    if sc.key == "brand" and not extract_entities(text)["brand"]:
+        return "brand", None                          # no brand named yet: the bot asks which one first
     if sc.key in ("hijab", "vendor", "budget", "skin_tone", "body", "mood", "style_dna", "brand") \
             and sc.confidence >= 0.7:
         return sc.key, INTENTS[sc.key]["module"]
@@ -388,7 +611,54 @@ def _route_module(text, has_image):
     return (sc.key if sc.key and sc.key not in ("sketch", "outfit_search") else "general"), None
 
 
-def _decide_sketch(text, history, last_bot_had_sketch):
+def _module_directive(intent, text, history, has_photo):
+    """Tells the model what the app itself does for this request, so it answers like part of the app."""
+    occ = _occasion(text, history)
+    if intent == "budget":
+        total = parse_budget(text, history, _budget_context(history))
+        if not total:
+            return DIRECTIVES["ask_budget"]
+        lines = "; ".join(f"{name}: Rs {amt:,}" for name, amt in budget_breakdown(total, occ))
+        for_occ = {"eid": " for Eid", "wedding": " for a wedding", "casual": " for everyday wear"}.get(occ, "")
+        return (f"The user shared a budget of Rs {total:,}{for_occ}. Do NOT recommend outfit styles. Show how to "
+                f"divide the budget, one line per item, using EXACTLY these amounts: {lines}. Then add ONE short "
+                f"money-saving tip. Do not change any number.")
+    if intent == "skin_tone":
+        return DIRECTIVES["skin_photo"] if has_photo else DIRECTIVES["skin_ask"]
+    if intent == "brand":
+        brand = extract_entities(text)["brand"]
+        return DIRECTIVES["brand_open"].format(brand=brand.title()) if brand else DIRECTIVES["brand_ask"]
+    if intent == "vendor":
+        return DIRECTIVES["tailor"]
+    if intent == "mood":
+        return DIRECTIVES["mood"]
+    if intent == "style_dna":
+        return DIRECTIVES["style_dna"]
+    return None
+
+
+def _fix_content(reply, text, history, stop):
+    """Eid and everyday replies must not suggest lehenga/bridal wear unless the user asked for it."""
+    if _occasion(text, history) not in ("eid", "casual") or not _LEHENGA.search(reply) or _LEHENGA.search(text):
+        return reply
+    try:
+        fixed = clean_text(_text_call(
+            [{"role": "system", "content": "You are a careful editor. The text below suggests lehenga or bridal wear "
+                                           "for Eid or everyday wear, which is wrong: lehengas are only for weddings. "
+                                           "Replace every lehenga or bridal suggestion with a suitable festive outfit "
+                                           "(shalwar kameez, kurta with trousers, sharara or gharara, anarkali, maxi or "
+                                           "frock). Keep the same language and script, the same layout and the same "
+                                           "number of items. Output only the corrected text."},
+             {"role": "user", "content": reply}], num_predict=320, stop=stop)).strip()
+        return fixed if fixed and not _LEHENGA.search(fixed) else reply
+    except Stopped:
+        raise
+    except Exception as exc:
+        print("[glambot] content fix skipped:", exc)
+        return reply
+
+
+def _decide_sketch(text, history, last_bot_had_sketch, stop=None):
     """True if this message should produce a sketch."""
     if wants_sketch(text):
         return True
@@ -404,7 +674,7 @@ def _decide_sketch(text, history, last_bot_had_sketch):
         [{"role": "system", "content": ACTION_SYSTEM}] + history[-2:] + [{"role": "user", "content": text}],
         {"type": "object", "properties": {"action": {"type": "string", "enum": ["sketch", "chat"]}},
          "required": ["action"]},
-        num_predict=20)
+        num_predict=20, stop=stop)
     return ans.get("action") == "sketch"
 
 
@@ -412,7 +682,7 @@ STOP_NOTE = {"en": "⏹ Terminated by user.", "roman": "⏹ User ne rok diya.", 
 SKETCH_VERIFY = os.getenv("SKETCH_VERIFY", "1") != "0"      # re-draw once if the image shows a person
 
 
-def _has_person(url):
+def _has_person(url, stop=None):
     """Asks Gemma (vision) whether the sketch shows a human; the user wants the garment only."""
     b64 = sketch_service.read_b64(url)
     if not b64:
@@ -422,7 +692,7 @@ def _has_person(url):
                                      "model or a mannequin head? A drawing of only a garment with no body is false. "
                                      "Answer with JSON.", "images": [b64]}],
         {"type": "object", "properties": {"has_person": {"type": "boolean"}}, "required": ["has_person"]},
-        num_predict=20)
+        num_predict=20, stop=stop)
     return bool(out.get("has_person"))
 
 
@@ -431,18 +701,55 @@ def _make_sketch(prompt, stop):
     if not url or not SKETCH_VERIFY or stop():
         return url
     try:
-        if _has_person(url) and not stop():
+        if _has_person(url, stop) and not stop():
             print("[glambot] sketch showed a person; drawing again, garment only")
             retry = sketch_service.generate_sketch(prompt, strict=True)
             if retry:
                 sketch_service.remove(url)
                 return retry
+    except Stopped:
+        return url
     except Exception as exc:
         print("[glambot] sketch check skipped:", exc)
     return url
 
 
-# ============================================================== main entry
+# ---- language purity: Gemma 4B sometimes mixes Urdu script and Roman letters in one reply
+def _script_ok(reply, lang):
+    letters = [c for c in reply if c.isalpha()]
+    if len(letters) < 12:
+        return True
+    urdu = sum(1 for c in letters if "\u0600" <= c <= "\u06FF")
+    frac = urdu / len(letters)
+    return frac >= 0.85 if lang == "ur" else frac <= 0.02
+
+
+REWRITE_RULE = {
+    "ur": "Rewrite the text below entirely in Urdu, using ONLY Urdu script. Write fashion words in Urdu script too "
+          "(لہنگا، شلوار، قمیض، دوپٹہ، کڑھائی). Do not leave any English or Roman letters.",
+    "roman": "Rewrite the text below entirely in Roman Urdu (Urdu written with English letters). "
+             "Do not use any Urdu script.",
+    "en": "Rewrite the text below entirely in English. Do not use any Urdu script.",
+}
+
+
+def _fix_language(reply, lang, stop):
+    """Returns the reply in one clean language/script (rewrites it once if it was mixed)."""
+    if not reply.strip() or _script_ok(reply, lang):
+        return reply
+    try:
+        fixed = clean_text(_text_call(
+            [{"role": "system", "content": "You are a careful editor. " + REWRITE_RULE[lang] +
+              " Keep the meaning, the numbered-list layout and every detail. Output only the rewritten text."},
+             {"role": "user", "content": reply}], num_predict=320, stop=stop)).strip()
+        return fixed if fixed and _script_ok(fixed, lang) else (fixed or reply)
+    except Stopped:
+        raise
+    except Exception as exc:
+        print("[glambot] language fix skipped:", exc)
+        return reply
+
+
 def _plan(text, history, has_photo, has_ref, last_bot_had_sketch):
     """Decides what to do. Returns (action, modules, directive).
     action: 'sketch' | 'chat'.  modules: hand-off cards.  directive: extra instruction for a chat reply."""
@@ -472,18 +779,37 @@ def respond_stream(text, history, image_b64=None, ui_lang="en", last_bot_had_ske
                    should_stop=None):
     """
     Generator of events:
-      {"type": "status", "stage": "sketch"}       a sketch is being drawn
-      {"type": "token", "text": "..."}            streamed reply text
-      {"type": "image", "url": "/media/..."}      finished sketch
+      {"type": "lang", "language": "en|ur|roman"}  which language the reply will use
+      {"type": "status", "stage": "sketch"}        a sketch is being drawn
+      {"type": "token", "text": "..."}             streamed reply text
+      {"type": "replace", "text": "..."}           the finished reply was rewritten into one clean script
+      {"type": "image", "url": "/media/..."}       finished sketch
       {"type": "final", reply, intent, module, image_url, language, sketch_prompt}
-    ref_image_b64: the most recent photo in this chat (used to draw changes of that outfit).
+    should_stop(): returns True when the user pressed Stop (everything is cut immediately).
     """
     text = (text or "").strip()
     stop = should_stop or (lambda: False)
     history = [h for h in history if h.get("content")][-12:]
     lang = detect_reply_language(text, history, ui_lang)
+    yield {"type": "lang", "language": lang}
+    partial = ""
+    try:
+        for ev in _respond(text, history, image_b64, last_bot_had_sketch, ref_image_b64, stop, lang):
+            if ev["type"] == "token":
+                partial += ev["text"]
+            elif ev["type"] == "replace":
+                partial = ev["text"]
+            yield ev
+    except Stopped:
+        note = STOP_NOTE[lang]
+        yield {"type": "token", "text": "\n\n" + note}
+        yield {"type": "final", "reply": (clean_text(partial).strip() + "\n\n" + note).strip(), "intent": "stopped",
+               "module": None, "image_url": None, "language": lang}
+
+
+def _respond(text, history, image_b64, last_bot_had_sketch, ref_image_b64, stop, lang):
     lang_rule = LANG_RULE[lang]
-    system = {"role": "system", "content": SYSTEM_PROMPT.format(lang_rule=lang_rule)}
+    system = {"role": "system", "content": SYSTEM_PROMPT}
 
     if text and not image_b64 and looks_like_gibberish(text):
         msg = UNCLEAR_MSG[lang]
@@ -494,7 +820,7 @@ def respond_stream(text, history, image_b64=None, ui_lang="en", last_bot_had_ske
     action, modules, directive = _plan(text, history, bool(image_b64), bool(ref_image_b64), last_bot_had_sketch)
     try:
         if action == "maybe":
-            action = "sketch" if _decide_sketch(text, history, last_bot_had_sketch) else "chat"
+            action = "sketch" if _decide_sketch(text, history, last_bot_had_sketch, stop) else "chat"
             if action == "sketch":
                 modules = ["dress_sketch"]
     except OllamaUnavailable as exc:
@@ -503,6 +829,8 @@ def respond_stream(text, history, image_b64=None, ui_lang="en", last_bot_had_ske
         yield {"type": "final", "reply": OFFLINE_MSG[lang], "intent": "error", "module": None,
                "image_url": None, "language": lang}
         return
+    except Stopped:
+        raise
     except Exception as exc:
         print("[glambot] sketch decision failed:", exc)
         action = "chat"
@@ -511,6 +839,17 @@ def respond_stream(text, history, image_b64=None, ui_lang="en", last_bot_had_ske
         yield from _sketch_flow(text, history, image_b64 or ref_image_b64, lang, lang_rule, system, modules, stop)
         return
 
+    if modules:
+        intent, module = "try_on", ",".join(modules)
+    else:
+        intent, module = _route_module(text, bool(image_b64), history)
+    if directive is None:
+        directive = _module_directive(intent, text, history, bool(image_b64))
+    if directive is None and _RECO_WORDS.search(text) and not _SAME_AS_BEFORE.search(text):
+        directive = DIRECTIVES["options"]
+        if _occasion(text, history) == "eid":
+            directive += (" These are for Eid: use shalwar kameez, kurta sets, sharara or gharara, anarkali, maxi or "
+                          "frock. Do NOT suggest lehenga or bridal wear.")
     base = ("Keep it short. Do not ask about details the user already gave. "
             "Do not invent colours, fabrics or embroidery the user did not mention. ")
     note = base + (directive + " " if directive else "")
@@ -520,35 +859,29 @@ def respond_stream(text, history, image_b64=None, ui_lang="en", last_bot_had_ske
     if image_b64:
         user_msg["images"] = [image_b64]
 
-    if modules:
-        intent, module = "try_on", ",".join(modules)
-    else:
-        intent, mod = _route_module(text, bool(image_b64))
-        module = mod
     reply = ""
     try:
-        for piece in _stream_tokens([system] + history + [user_msg]):
+        for piece in _stream_tokens([system] + history + [user_msg], stop=stop):
             reply += piece
             yield {"type": "token", "text": piece}
-            if stop():
-                break
+        fixed = _fix_language(clean_text(reply), lang, stop)
+        fixed = _fix_content(fixed, text, history, stop)
+        if fixed.strip() and fixed.strip() != clean_text(reply).strip():
+            reply = fixed
+            yield {"type": "replace", "text": fixed}
     except OllamaUnavailable as exc:
         print("[glambot]", exc)
         reply = OFFLINE_MSG[lang]
         yield {"type": "token", "text": reply}
         intent, module = "error", None
+    except Stopped:
+        raise
     except Exception as exc:
         print("[glambot] Ollama stream error:", exc)
         if not reply.strip():
             reply = OFFLINE_MSG[lang]
             yield {"type": "token", "text": reply}
             intent, module = "error", None
-    if stop():
-        note = STOP_NOTE[lang]
-        yield {"type": "token", "text": "\n\n" + note}
-        yield {"type": "final", "reply": (clean_text(reply).strip() + "\n\n" + note).strip(), "intent": "stopped",
-               "module": None, "image_url": None, "language": lang}
-        return
     yield {"type": "final", "reply": clean_text(reply).strip(), "intent": intent, "module": module,
            "image_url": None, "language": lang}
 
@@ -558,8 +891,8 @@ _PERSON_WORDS = re.compile(r"\b(woman|women|girl|lady|ladies|model|models|manneq
 
 
 def _sketch_flow(text, history, ref_b64, lang, lang_rule, system, modules=None, stop=None):
-    stop = stop or (lambda: False)
     modules = modules or ["dress_sketch"]
+    stop = stop or (lambda: False)
     yield {"type": "status", "stage": "sketch"}
 
     # 1. English image prompt from the whole conversation (+ the reference photo, if any).
@@ -572,8 +905,10 @@ def _sketch_flow(text, history, ref_b64, lang, lang_rule, system, modules=None, 
                          {"type": "object",
                           "properties": {"prompt": {"type": "string"}, "summary": {"type": "string"}},
                           "required": ["prompt", "summary"]},
-                         num_predict=200)
+                         num_predict=200, stop=stop)
         prompt, summary = (out.get("prompt") or "").strip(), (out.get("summary") or "").strip()
+    except Stopped:
+        raise
     except Exception as exc:
         print("[glambot] sketch prompt error:", exc)
     if not prompt:
@@ -595,27 +930,27 @@ def _sketch_flow(text, history, ref_b64, lang, lang_rule, system, modules=None, 
     try:
         for piece in _stream_tokens([system] + history[-6:]
                                     + [{"role": "user", "content": (text or "Design an outfit") + "\n\n" + task}],
-                                    num_predict=140):
+                                    num_predict=140, stop=stop):
             reply += piece
             yield {"type": "token", "text": piece}
-            if stop():
-                break
+        fixed = _fix_language(clean_text(reply), lang, stop)
+        if fixed.strip() and fixed.strip() != clean_text(reply).strip():
+            reply = fixed
+            yield {"type": "replace", "text": fixed}
+    except Stopped:
+        raise
     except Exception as exc:
         print("[glambot] sketch reply error:", exc)
 
-    image_url, stopped = None, stop()
-    while not stopped:                    # wait for the image (usually 5-40 s), but react to Stop quickly
+    image_url = None
+    while True:                           # wait for the image (usually 5-40 s), but react to Stop quickly
+        if stop():
+            raise Stopped()
         try:
-            image_url = result_q.get(timeout=0.4)
+            image_url = result_q.get(timeout=0.3)
             break
         except queue.Empty:
-            stopped = stop()
-    if stopped:
-        note = STOP_NOTE[lang]
-        yield {"type": "token", "text": "\n\n" + note}
-        yield {"type": "final", "reply": (clean_text(reply).strip() + "\n\n" + note).strip(), "intent": "stopped",
-               "module": None, "image_url": None, "language": lang}
-        return
+            continue
     if image_url:
         yield {"type": "image", "url": image_url}
     else:

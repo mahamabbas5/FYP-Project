@@ -285,49 +285,72 @@ def _save_bot(user_id, thread_id, branch_id, final):
 class _Job:
     """One reply being generated. It runs in its own thread, so switching chats, refreshing the page or
     closing the browser does not interrupt it. Only the Stop button (or a server restart) does."""
-    def __init__(self):
+    def __init__(self, user_id, thread_id, branch_id):
+        self.user_id, self.thread_id, self.branch_id = user_id, thread_id, branch_id
         self.q = queue.Queue()
         self.cancel = threading.Event()
         self.done = threading.Event()
+        self.lang = "en"
+        self.partial = ""
+        self._lock = threading.Lock()
+        self._finished = False
+
+    def claim(self):
+        """Only one of (worker, Stop endpoint) gets to save the final reply."""
+        with self._lock:
+            if self._finished:
+                return False
+            self._finished = True
+            return True
+
+    def finish(self, final):
+        done = _save_bot(self.user_id, self.thread_id, self.branch_id, final)
+        with _JOBS_LOCK:
+            if _JOBS.get((self.user_id, self.thread_id)) is self:
+                _JOBS.pop((self.user_id, self.thread_id), None)
+        if done:
+            self.q.put(_ndjson(done))
+        self.q.put(None)
+        self.done.set()
 
 
 _JOBS = {}
 _JOBS_LOCK = threading.Lock()
 
 
-def _run_job(job, key, user_id, thread_id, branch_id, text, image_b64, ui_lang, history, last_sketch, ref_b64):
-    final, partial = None, ""
+def _run_job(job, key, text, image_b64, ui_lang, history, last_sketch, ref_b64):
+    final = None
     try:
         for ev in intent_router_llm.respond_stream(text, history, image_b64, ui_lang, last_sketch, ref_b64,
                                                    should_stop=job.cancel.is_set):
+            if job._finished:                       # Stop already finished this reply; drop late output
+                return
             if ev["type"] == "final":
                 final = ev
                 continue
-            if ev["type"] == "token":
-                partial += ev["text"]
+            if ev["type"] == "lang":
+                job.lang = ev["language"]
+            elif ev["type"] == "token":
+                job.partial += ev["text"]
+            elif ev["type"] == "replace":
+                job.partial = ev["text"]
             job.q.put(_ndjson(ev))
-    except Exception as exc:
+    except Exception:
         import traceback; traceback.print_exc()
         job.q.put(_ndjson({"type": "error", "message": "Something went wrong while generating the reply."}))
-    done = _save_bot(user_id, thread_id, branch_id, final or {"reply": partial.strip(), "intent": "general"})
-    with _JOBS_LOCK:
-        _JOBS.pop(key, None)
-    if done:
-        job.q.put(_ndjson(done))
-    job.q.put(None)
-    job.done.set()
+    if job.claim():
+        job.finish(final or {"reply": job.partial.strip(), "intent": "general"})
 
 
 def _reply_events(*, user_id, thread_id, branch_id, text, image_b64, ui_lang, history, last_sketch, first_event,
                   ref_b64=None):
     """Starts the reply job and streams its events (NDJSON) to the browser."""
     key = (user_id, thread_id)
-    job = _Job()
+    job = _Job(user_id, thread_id, branch_id)
     with _JOBS_LOCK:
         _JOBS[key] = job
     threading.Thread(target=_run_job, daemon=True,
-                     args=(job, key, user_id, thread_id, branch_id, text, image_b64, ui_lang, history, last_sketch,
-                           ref_b64)).start()
+                     args=(job, key, text, image_b64, ui_lang, history, last_sketch, ref_b64)).start()
     yield _ndjson(first_event)
     while True:
         item = job.q.get()
@@ -586,12 +609,16 @@ async def reply_status(user_id: str, thread_id: str):
 
 @router.post("/stop")
 async def stop_reply(thread_id: str = Form(...), user_id: str = Depends(get_current_user)):
-    """Stop button: ends the running reply; the bot saves what it had written plus 'Terminated by user'."""
+    """Stop button: ends the running reply at once; the bot saves what it had written plus 'Terminated by user'."""
     job = _JOBS.get((user_id, thread_id))
     if not job:
         return {"stopped": False, "running": False}
-    job.cancel.set()
-    await run_in_threadpool(job.done.wait, 12)
+    job.cancel.set()                                     # the worker cuts its Ollama connection within ~0.2 s
+    await run_in_threadpool(job.done.wait, 2.5)
+    if not job.done.is_set() and job.claim():            # worker stuck in something slow: finish the reply now
+        note = intent_router_llm.STOP_NOTE.get(job.lang, intent_router_llm.STOP_NOTE["en"])
+        await run_in_threadpool(job.finish, {"reply": (job.partial.strip() + "\n\n" + note).strip(),
+                                            "intent": "stopped", "module": None, "image_url": None})
     return {"stopped": True, "running": not job.done.is_set()}
 
 
