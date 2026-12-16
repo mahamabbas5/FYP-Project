@@ -729,6 +729,98 @@ def _fix_content(reply, text, history, stop):
         return reply
 
 
+def _decide_sketch(text, history, last_bot_had_sketch, stop=None):
+    """True if this message should produce a sketch."""
+    if wants_sketch(text):
+        return True
+    if not text:
+        return False
+    last_bot = next((h["content"] for h in reversed(history) if h["role"] == "assistant"), "")
+    maybe = (_MAYBE_SKETCH.search(text)
+             or last_bot_had_sketch
+             or (_AFFIRM.search(text) and _OFFERED_SKETCH.search(last_bot)))
+    if not maybe:
+        return False
+    ans = _json_call(
+        [{"role": "system", "content": ACTION_SYSTEM}] + history[-2:] + [{"role": "user", "content": text}],
+        {"type": "object", "properties": {"action": {"type": "string", "enum": ["sketch", "chat"]}},
+         "required": ["action"]},
+        num_predict=20, stop=stop)
+    return ans.get("action") == "sketch"
+
+
+STOP_NOTE = {"en": "⏹ Terminated by user.", "roman": "⏹ User ne rok diya.", "ur": "⏹ صارف نے روک دیا۔"}
+SKETCH_VERIFY = os.getenv("SKETCH_VERIFY", "1") != "0"      # re-draw once if the image shows a person
+
+
+def _has_person(url, stop=None):
+    """Asks Gemma (vision) whether the sketch shows a human; the user wants the garment only."""
+    b64 = sketch_service.read_b64(url)
+    if not b64:
+        return False
+    out = _json_call(
+        [{"role": "user", "content": "Does this image show a human being: a person, a face, a head, hands, a "
+                                     "model or a mannequin head? A drawing of only a garment with no body is false. "
+                                     "Answer with JSON.", "images": [b64]}],
+        {"type": "object", "properties": {"has_person": {"type": "boolean"}}, "required": ["has_person"]},
+        num_predict=20, stop=stop)
+    return bool(out.get("has_person"))
+
+
+def _make_sketch(prompt, stop):
+    url = sketch_service.generate_sketch(prompt)
+    if not url or not SKETCH_VERIFY or stop():
+        return url
+    try:
+        if _has_person(url, stop) and not stop():
+            print("[glambot] sketch showed a person; drawing again, garment only")
+            retry = sketch_service.generate_sketch(prompt, strict=True)
+            if retry:
+                sketch_service.remove(url)
+                return retry
+    except Stopped:
+        return url
+    except Exception as exc:
+        print("[glambot] sketch check skipped:", exc)
+    return url
+
+
+# ---- language purity: Gemma 4B sometimes mixes Urdu script and Roman letters in one reply
+def _script_ok(reply, lang):
+    letters = [c for c in reply if c.isalpha()]
+    if len(letters) < 12:
+        return True
+    urdu = sum(1 for c in letters if "\u0600" <= c <= "\u06FF")
+    frac = urdu / len(letters)
+    return frac >= 0.85 if lang == "ur" else frac <= 0.02
+
+
+REWRITE_RULE = {
+    "ur": "Rewrite the text below entirely in Urdu, using ONLY Urdu script. Write fashion words in Urdu script too "
+          "(لہنگا، شلوار، قمیض، دوپٹہ، کڑھائی). Do not leave any English or Roman letters.",
+    "roman": "Rewrite the text below entirely in Roman Urdu (Urdu written with English letters). "
+             "Do not use any Urdu script.",
+    "en": "Rewrite the text below entirely in English. Do not use any Urdu script.",
+}
+
+
+def _fix_language(reply, lang, stop):
+    """Returns the reply in one clean language/script (rewrites it once if it was mixed)."""
+    if not reply.strip() or _script_ok(reply, lang):
+        return reply
+    try:
+        fixed = clean_text(_text_call(
+            [{"role": "system", "content": "You are a careful editor. " + REWRITE_RULE[lang] +
+              " Keep the meaning, the numbered-list layout and every detail. Output only the rewritten text."},
+             {"role": "user", "content": reply}], num_predict=900, stop=stop)).strip()
+        return fixed if fixed and _script_ok(fixed, lang) else (fixed or reply)
+    except Stopped:
+        raise
+    except Exception as exc:
+        print("[glambot] language fix skipped:", exc)
+        return reply
+
+
 def _plan(text, history, has_photo, has_ref, last_bot_had_sketch):
     """Decides what to do. Returns (action, modules, directive).
     action: 'sketch' | 'chat'.  modules: hand-off cards.  directive: extra instruction for a chat reply."""
