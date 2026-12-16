@@ -43,6 +43,7 @@ GARMENTS = {
     "maxi": ["maxi", "میکسی"],
     "abaya": ["abaya", "عبایا"],
     "peplum": ["peplum"],
+    "palazzo": ["palazzo", "palazo", "plazo", "plaza pants", "پلازو"],
 }
 COLORS = {
     "red": ["red", "laal", "lal", "سرخ", "لال"], "blue": ["blue", "neela", "نیلا", "نیلی"],
@@ -212,7 +213,7 @@ def score_intent(text: str, entities: dict, context: dict) -> IntentScore:
 # ---------------------------------------------------------- reply templates
 UR_NAMES = {
     "lehenga": "لہنگا", "gharara": "غرارہ", "sharara": "شرارہ", "shalwar kameez": "شلوار قمیض", "saree": "ساڑھی",
-    "gown": "گاؤن", "kurta": "کرتا", "dupatta": "دوپٹہ", "bridal wear": "دلہن کا جوڑا", "frock": "فراک", "maxi": "میکسی",
+    "gown": "گاؤن", "kurta": "کرتا", "dupatta": "دوپٹہ", "bridal wear": "دلہن کا جوڑا", "frock": "فراک", "maxi": "میکسی", "palazzo": "پلازو",
     "abaya": "عبایا", "peplum": "پیپلم", "red": "سرخ", "blue": "نیلا", "green": "سبز", "black": "کالا", "white": "سفید",
     "pink": "گلابی", "gold": "سنہری", "maroon": "میرون", "yellow": "پیلا", "purple": "جامنی", "orange": "نارنجی",
     "silver": "چاندی", "navy": "نیوی", "peach": "پیچ", "turquoise": "فیروزی", "lawn": "لان", "chiffon": "شیفون",
