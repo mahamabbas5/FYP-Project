@@ -22,7 +22,9 @@ from typing import Optional
 
 import requests
 
-from chat_common import extract_entities, score_intent, URDU_SCRIPT_RE, INTENTS, GARMENTS
+from datetime import datetime
+
+from chat_common import extract_entities, score_intent, URDU_SCRIPT_RE, INTENTS, GARMENTS, REPLIES
 import sketch_service
 
 OLLAMA_BASE = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
@@ -111,13 +113,13 @@ sharara, saree, abaya, kurta, maxi, gowns), wedding, Eid, mehndi and party looks
 skin tone, body shape and accessories.
 
 How to answer:
-1. Do exactly what the user asked. If they ask for options, ideas or suggestions, give 3 different, concrete options
-   (numbered, one line each) that ALL keep what they already specified (garments, colours, occasion). Vary the dupatta,
+1. Do exactly what the user asked. If they ask for options, ideas or suggestions, give the number of options they ask
+   for (3 if they give no number, never more than 10), different and concrete (numbered, one line each) that ALL keep what they already specified (garments, colours, occasion). Vary the dupatta,
    embroidery or trim, fabric and accessories.
 2. Use the whole conversation. When the user picks or refines something ("light embroidery wali", "make it shorter"),
    apply it and add the next concrete detail (where the embroidery goes, which dupatta, shoes or jewellery to pair).
    Never just praise their choice.
-3. Be specific and practical, but short: at most 4 short sentences, or a numbered list of 3 one-line options.
+3. Be specific and practical, but short: at most 4 short sentences, or a numbered list of one-line options.
    No long introductions. Never repeat the request back.
 4. Never decide details for the user. Do not pick a colour, fabric, embroidery, neckline or sleeve that the user has
    not mentioned and then talk as if they chose it. Suggest ("I'd suggest ...") or ask ONE question about the single
@@ -146,8 +148,9 @@ How to answer:
       jhumkas and khussa. NEVER suggest lehenga, bridal wear or heavy bridal embroidery for Eid.
     - Wedding, mehndi, baraat, walima: lehenga, gharara, sharara, gowns, heavy embroidery, bridal looks.
     - Casual, office, university: lawn or cotton suits, kurtis with trousers, simple dupattas. No lehenga.
+    - Formal / professional (presentation, meeting, interview, seminar, viva, office, conference): understated and\n      professional only, chosen for the season. NEVER lehenga, gharara, sharara, farshi, gowns, bridal or party wear,\n      heavy embroidery, sequins, beadwork, gota or glittery dupattas.
     Lehengas are only for weddings and big formal functions.
-15. LANGUAGE: the language to reply in is written in square brackets at the end of the user's message. Follow it
+15. A plain greeting (hi, hello, salam, hey) gets ONE short friendly sentence back and ONE question about what they\n    need today (outfit, sketch, tailor, budget). Never list outfits for a greeting.\n16. LANGUAGE: the language to reply in is written in square brackets at the end of the user's message. Follow it
     exactly and never mix: an Urdu-script reply has no English letters; a Roman Urdu or English reply has no Urdu script.
 
 Examples of good answers:
@@ -255,7 +258,7 @@ DIRECTIVES = {
     "mood": "If the user has already told you their mood and the occasion, suggest one complete look. Otherwise ask "
             "ONE short question for whichever of mood, occasion or season is missing. Do not list outfits yet.",
     "style_dna": "Tell them in one short sentence that the Style DNA button below starts a 5-question quiz.",
-    "options": "The user asked for options. Give exactly 3 different, concrete options as a numbered list, one line "
+    "options": "The user asked for options. Give exactly {n} different, concrete options as a numbered list, one line "
                "each. Every option must keep everything the user already specified (garments, colours, occasion). "
                "Vary the dupatta, embroidery or trim, fabric and accessories. Do not repeat the request back.",
     "ask_tryon": "The user wants to try something on but has not said what. Ask ONE short question: which garment "
@@ -265,6 +268,32 @@ DIRECTIVES = {
     "ask_design": "The user wants a design or sketch but gave no details. Ask ONE short question: which garment, "
                   "colour and occasion? Do not draw anything yet.",
 }
+
+
+_NUM_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+              "ten": 10, "eleven": 11, "twelve": 12, "fifteen": 15, "twenty": 20,
+              "teen": 3, "char": 4, "chaar": 4, "paanch": 5, "panch": 5, "chay": 6, "saat": 7, "aath": 8, "nau": 9,
+              "das": 10, "تین": 3, "چار": 4, "پانچ": 5, "چھ": 6, "سات": 7, "آٹھ": 8, "نو": 9, "دس": 10}
+_COUNT_NOUN = (r"(?:options?|ideas?|suggestions?|recommendations?|outfits?|dress(?:es)?|looks?|designs?|styles?|"
+               r"choices?|alternatives?|combinations?|combos?|aptions?|آپشن\w*|تجاویز|لباس|جوڑے|ڈیزائن\w*)")
+_COUNT_RE = re.compile(
+    r"(?<![\d:.])(\d{1,3}|" + "|".join(sorted(map(re.escape, _NUM_WORDS), key=len, reverse=True)) + r")(?![\d:.])"
+    r"(?!\s*(?:am|pm|a\.m|p\.m|baje|o'?clock|k\b|hazar|lakh|rs\b|pkr|years?|yrs?|saal|kg|cm|inch|days?|din|hours?|%))"
+    r"\s+(?:[\w'\-]+\s+){0,2}?" + _COUNT_NOUN, re.I)
+DEFAULT_OPTIONS, MAX_OPTIONS = 3, 10
+
+
+def requested_count(text):
+    """How many options the user asked for -> (n, asked_for_too_many). Default 3, never more than 10."""
+    t = (text or "").translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+    m = _COUNT_RE.search(t) or re.search(r"\btop\s+(\d{1,3})\b", t, re.I)
+    if not m:
+        return DEFAULT_OPTIONS, False
+    raw = m.group(1).lower()
+    n = int(raw) if raw.isdigit() else _NUM_WORDS.get(raw, DEFAULT_OPTIONS)
+    if n < 1:
+        return DEFAULT_OPTIONS, False
+    return (MAX_OPTIONS, True) if n > MAX_OPTIONS else (n, False)
 
 
 def _specifics(text):
@@ -521,16 +550,50 @@ SKETCH_FAIL_MSG = {
 _EID = re.compile(r"\beid\b|عید|ramzan|ramadan|iftar|رمضان", re.I)
 _WEDDING = re.compile(r"wedding|shadi|shaadi|walima|baraat|barat|mehndi|mehendi|nikah|nikkah|dulhan|bridal|شادی|ولیمہ|مہندی|نکاح|برات", re.I)
 _CASUAL = re.compile(r"\b(office|university|uni|college|casual|daily|everyday|work)\b|روزمرہ|آفس|یونیورسٹی", re.I)
+_FORMAL = re.compile(r"presentation|present(ing)? (my|our|a)|\bmeeting\b|interview|seminar|conference|viva|defen[cs]e|\bformal\b|"
+                     r"professional|corporate|business|\boffice\b|\bwork\b|workplace|client|پریزنٹیشن|میٹنگ|انٹرویو|آفس", re.I)
+_FESTIVE = re.compile(r"lehen?ga|lehnga|lengha|gharara|sharara|farshi|bridal|\bgown|gota|sequin|bead|heavy embroider|"
+                      r"party[- ]?wear|festive|jhumk|net dupatta|لہنگ|غرارہ|شرارہ|دلہن", re.I)
 _LEHENGA = re.compile(r"lehen?ga|lehnga|lengha|bridal|لہنگ|دلہن", re.I)
 
 
+def pk_season(month=None):
+    m = month or datetime.now().month
+    if m in (12, 1, 2):
+        return "winter (cold)"
+    if m in (3, 4):
+        return "spring (mild)"
+    if m in (5, 6, 7, 8, 9):
+        return "summer (hot)"
+    return "autumn (cool)"
+
+
+def formal_guide(n=None):
+    season = pk_season()
+    cold = season.startswith("winter") or season.startswith("autumn")
+    seasonal = ("WINTER: a long coat or overcoat over a sweater, sweatshirt or turtleneck with trousers, or a warm "
+                "wool/khaddar shalwar kameez with a shawl. No sleeveless or summer-only items.") if cold else \
+               ("SUMMER: light breathable lawn, cotton or linen only. No coats, sweaters or heavy fabric.")
+    lead = (f"Give exactly {n} options, " if n else "Keep any suggestion ")
+    return ("FORMAL OCCASION (professional setting). Current season in Pakistan: " + season + ". " + lead +
+            "plain, modest and professional. Choose from: (1) shalwar kameez or kameez with trousers (shirt-trouser) in "
+            "a plain or lightly printed fabric, suitable for both summer and winter; (2) western: plain shirt or blouse "
+            "with trousers, or a plain or lightly embroidered co-ord set / co-ord dress, short or long but modest; "
+            "(3) for a very formal event: tailored suiting, a blazer or waistcoat with trousers. " + seasonal +
+            " Accessories: simple only (watch, small studs, loafers, flats or low heels). NEVER lehenga, gharara, "
+            "sharara, farshi, gown, bridal or party wear, heavy embroidery, sequins, beadwork, gota or glittery "
+            "dupatta.")
+
+
 def _occasion(text, history):
-    """'eid' | 'wedding' | 'casual' | None, from the latest message first, then the recent conversation."""
+    """'eid' | 'wedding' | 'formal' | 'casual' | None, from the latest message first, then the recent conversation."""
     for chunk in [text] + [h["content"] for h in reversed(history) if h["role"] == "user"][:4]:
         if _EID.search(chunk or ""):
             return "eid"
         if _WEDDING.search(chunk or ""):
             return "wedding"
+        if _FORMAL.search(chunk or ""):
+            return "formal"
         if _CASUAL.search(chunk or ""):
             return "casual"
     return None
@@ -638,115 +701,31 @@ def _module_directive(intent, text, history, has_photo):
 
 
 def _fix_content(reply, text, history, stop):
-    """Eid and everyday replies must not suggest lehenga/bridal wear unless the user asked for it."""
-    if _occasion(text, history) not in ("eid", "casual") or not _LEHENGA.search(reply) or _LEHENGA.search(text):
+    """Eid / everyday / formal replies must not suggest festive or bridal wear unless the user asked for it."""
+    occ = _occasion(text, history)
+    if occ not in ("eid", "casual", "formal"):
         return reply
+    bad = _FESTIVE if occ == "formal" else _LEHENGA
+    if not bad.search(reply) or bad.search(text):
+        return reply
+    allowed = ("plain or lightly printed shalwar kameez or kameez with trousers, a blazer or waistcoat with trousers, "
+               "a plain co-ord set or co-ord dress, a long coat over a sweater (winter) or light cotton/linen (summer)"
+               if occ == "formal" else
+               "shalwar kameez, kurta with trousers, sharara or gharara, anarkali, maxi or frock")
     try:
         fixed = clean_text(_text_call(
-            [{"role": "system", "content": "You are a careful editor. The text below suggests lehenga or bridal wear "
-                                           "for Eid or everyday wear, which is wrong: lehengas are only for weddings. "
-                                           "Replace every lehenga or bridal suggestion with a suitable festive outfit "
-                                           "(shalwar kameez, kurta with trousers, sharara or gharara, anarkali, maxi or "
-                                           "frock). Keep the same language and script, the same layout and the same "
-                                           "number of items. Output only the corrected text."},
-             {"role": "user", "content": reply}], num_predict=320, stop=stop)).strip()
-        return fixed if fixed and not _LEHENGA.search(fixed) else reply
+            [{"role": "system", "content": "You are a careful editor. The text below suggests festive, bridal or "
+                                           "party wear (lehenga, gharara, sharara, gown, heavy embroidery, sequins, "
+                                           "net or glittery dupatta) for an occasion where that is wrong. Replace every "
+                                           "such suggestion with a suitable outfit: " + allowed + ". Keep the same "
+                                           "language and script, the same layout and the same number of items. "
+                                           "Output only the corrected text."},
+             {"role": "user", "content": reply}], num_predict=900, stop=stop)).strip()
+        return fixed if fixed and not bad.search(fixed) else reply
     except Stopped:
         raise
     except Exception as exc:
         print("[glambot] content fix skipped:", exc)
-        return reply
-
-
-def _decide_sketch(text, history, last_bot_had_sketch, stop=None):
-    """True if this message should produce a sketch."""
-    if wants_sketch(text):
-        return True
-    if not text:
-        return False
-    last_bot = next((h["content"] for h in reversed(history) if h["role"] == "assistant"), "")
-    maybe = (_MAYBE_SKETCH.search(text)
-             or last_bot_had_sketch
-             or (_AFFIRM.search(text) and _OFFERED_SKETCH.search(last_bot)))
-    if not maybe:
-        return False
-    ans = _json_call(
-        [{"role": "system", "content": ACTION_SYSTEM}] + history[-2:] + [{"role": "user", "content": text}],
-        {"type": "object", "properties": {"action": {"type": "string", "enum": ["sketch", "chat"]}},
-         "required": ["action"]},
-        num_predict=20, stop=stop)
-    return ans.get("action") == "sketch"
-
-
-STOP_NOTE = {"en": "⏹ Terminated by user.", "roman": "⏹ User ne rok diya.", "ur": "⏹ صارف نے روک دیا۔"}
-SKETCH_VERIFY = os.getenv("SKETCH_VERIFY", "1") != "0"      # re-draw once if the image shows a person
-
-
-def _has_person(url, stop=None):
-    """Asks Gemma (vision) whether the sketch shows a human; the user wants the garment only."""
-    b64 = sketch_service.read_b64(url)
-    if not b64:
-        return False
-    out = _json_call(
-        [{"role": "user", "content": "Does this image show a human being: a person, a face, a head, hands, a "
-                                     "model or a mannequin head? A drawing of only a garment with no body is false. "
-                                     "Answer with JSON.", "images": [b64]}],
-        {"type": "object", "properties": {"has_person": {"type": "boolean"}}, "required": ["has_person"]},
-        num_predict=20, stop=stop)
-    return bool(out.get("has_person"))
-
-
-def _make_sketch(prompt, stop):
-    url = sketch_service.generate_sketch(prompt)
-    if not url or not SKETCH_VERIFY or stop():
-        return url
-    try:
-        if _has_person(url, stop) and not stop():
-            print("[glambot] sketch showed a person; drawing again, garment only")
-            retry = sketch_service.generate_sketch(prompt, strict=True)
-            if retry:
-                sketch_service.remove(url)
-                return retry
-    except Stopped:
-        return url
-    except Exception as exc:
-        print("[glambot] sketch check skipped:", exc)
-    return url
-
-
-# ---- language purity: Gemma 4B sometimes mixes Urdu script and Roman letters in one reply
-def _script_ok(reply, lang):
-    letters = [c for c in reply if c.isalpha()]
-    if len(letters) < 12:
-        return True
-    urdu = sum(1 for c in letters if "\u0600" <= c <= "\u06FF")
-    frac = urdu / len(letters)
-    return frac >= 0.85 if lang == "ur" else frac <= 0.02
-
-
-REWRITE_RULE = {
-    "ur": "Rewrite the text below entirely in Urdu, using ONLY Urdu script. Write fashion words in Urdu script too "
-          "(لہنگا، شلوار، قمیض، دوپٹہ، کڑھائی). Do not leave any English or Roman letters.",
-    "roman": "Rewrite the text below entirely in Roman Urdu (Urdu written with English letters). "
-             "Do not use any Urdu script.",
-    "en": "Rewrite the text below entirely in English. Do not use any Urdu script.",
-}
-
-
-def _fix_language(reply, lang, stop):
-    """Returns the reply in one clean language/script (rewrites it once if it was mixed)."""
-    if not reply.strip() or _script_ok(reply, lang):
-        return reply
-    try:
-        fixed = clean_text(_text_call(
-            [{"role": "system", "content": "You are a careful editor. " + REWRITE_RULE[lang] +
-              " Keep the meaning, the numbered-list layout and every detail. Output only the rewritten text."},
-             {"role": "user", "content": reply}], num_predict=320, stop=stop)).strip()
-        return fixed if fixed and _script_ok(fixed, lang) else (fixed or reply)
-    except Stopped:
-        raise
-    except Exception as exc:
-        print("[glambot] language fix skipped:", exc)
         return reply
 
 
@@ -807,6 +786,13 @@ def respond_stream(text, history, image_b64=None, ui_lang="en", last_bot_had_ske
                "module": None, "image_url": None, "language": lang}
 
 
+_GREETING_ONLY = re.compile(
+    r"^\s*(hi+|hii+|hello+|hellooo*|hey+|heya|yo|hola|salam|salaam|slm|aoa|a\.?o\.?a|assalam\w*(\s+o)?(\s+alaikum|\s+alaykum)?|"
+    r"assalamualaikum|good\s+(morning|afternoon|evening)|hi\s+there|hello\s+there|hey\s+there|"
+    r"glam\s*bot|السلام\s*علیکم|سلام|ہیلو|ہائے)(\s+(glam\s*bot|bot|there))?\s*[!.,?؟]*\s*$", re.I)
+_SALAM = re.compile(r"salam|salaam|slm|aoa|assalam|السلام|سلام", re.I)
+
+
 def _respond(text, history, image_b64, last_bot_had_sketch, ref_image_b64, stop, lang):
     lang_rule = LANG_RULE[lang]
     system = {"role": "system", "content": SYSTEM_PROMPT}
@@ -815,6 +801,13 @@ def _respond(text, history, image_b64, last_bot_had_sketch, ref_image_b64, stop,
         msg = UNCLEAR_MSG[lang]
         yield {"type": "token", "text": msg}
         yield {"type": "final", "reply": msg, "intent": "unclear", "module": None, "image_url": None, "language": lang}
+        return
+
+    if text and not image_b64 and _GREETING_ONLY.match(text):
+        glang = "roman" if (lang == "en" and _SALAM.search(text)) else lang
+        msg = REPLIES["greeting"][glang]
+        yield {"type": "token", "text": msg}
+        yield {"type": "final", "reply": msg, "intent": "greeting", "module": None, "image_url": None, "language": glang}
         return
 
     action, modules, directive = _plan(text, history, bool(image_b64), bool(ref_image_b64), last_bot_had_sketch)
@@ -845,11 +838,20 @@ def _respond(text, history, image_b64, last_bot_had_sketch, ref_image_b64, stop,
         intent, module = _route_module(text, bool(image_b64), history)
     if directive is None:
         directive = _module_directive(intent, text, history, bool(image_b64))
+    n_opts, too_many = DEFAULT_OPTIONS, False
+    wants_options = False
     if directive is None and _RECO_WORDS.search(text) and not _SAME_AS_BEFORE.search(text):
-        directive = DIRECTIVES["options"]
+        wants_options = True
+        n_opts, too_many = requested_count(text)
+        directive = DIRECTIVES["options"].format(n=n_opts)
+        if too_many:
+            directive += (f" The user asked for more than {MAX_OPTIONS}: give exactly {MAX_OPTIONS} and add one short "
+                          f"sentence saying you can share at most {MAX_OPTIONS} at a time.")
         if _occasion(text, history) == "eid":
             directive += (" These are for Eid: use shalwar kameez, kurta sets, sharara or gharara, anarkali, maxi or "
                           "frock. Do NOT suggest lehenga or bridal wear.")
+    if _occasion(text, history) == "formal" and not image_b64:
+        directive = ((directive + " ") if directive else "") + formal_guide(n_opts if wants_options else None)
     base = ("Keep it short. Do not ask about details the user already gave. "
             "Do not invent colours, fabrics or embroidery the user did not mention. ")
     note = base + (directive + " " if directive else "")
@@ -861,7 +863,8 @@ def _respond(text, history, image_b64, last_bot_had_sketch, ref_image_b64, stop,
 
     reply = ""
     try:
-        for piece in _stream_tokens([system] + history + [user_msg], stop=stop):
+        budget = 260 if n_opts <= 3 else min(900, 85 * n_opts)       # long lists need more room
+        for piece in _stream_tokens([system] + history + [user_msg], num_predict=budget, stop=stop):
             reply += piece
             yield {"type": "token", "text": piece}
         fixed = _fix_language(clean_text(reply), lang, stop)
