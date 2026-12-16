@@ -27,10 +27,10 @@ _model = None
 _lock = threading.Lock()
 _state = {"status": "not_loaded", "device": None, "model": WHISPER_MODEL, "error": None}
 
-URDU_PROMPT = ("ÛŒÛ ÙÛŒØ´Ù† Ø§Ø³Ø³Ù¹Ù†Ù¹ Ø³Û’ Ø§Ø±Ø¯Ùˆ Ù…ÛŒÚº Ú¯ÙØªÚ¯Ùˆ ÛÛ’: Ù…Ø¬Ú¾Û’ Ù„Ø§Ù„ Ù‚Ù…ÛŒØ¶ Ú©Û’ Ø³Ø§ØªÚ¾ Ú©Ø§Ù„ÛŒ Ø´Ù„ÙˆØ§Ø± Ø§ÙˆØ± Ù…Ù„Ù¹ÛŒ Ú©Ù„Ø± Ø¯ÙˆÙ¾Ù¹Û Ú†Ø§ÛÛŒÛ’Û” "
-               "Ù„ÛÙ†Ú¯Ø§ØŒ ÙØ±Ø§Ú©ØŒ ØºØ±Ø§Ø±ÛØŒ Ø´Ø§Ø¯ÛŒØŒ Ù…ÛÙ†Ø¯ÛŒØŒ ÙØ§Ø±Ù…Ù„ ÙÙ†Ú©Ø´Ù†ØŒ Ú©Ú‘Ú¾Ø§Ø¦ÛŒØŒ Ú¯ÙˆÙ¹Ø§ØŒ Ø´ÛŒÙÙˆÙ†ØŒ Ø¢Ø±Ú¯Ù†Ø²Ø§Û”")
-URDU_HOTWORDS = ("Ù„Ø§Ù„ Ù‚Ù…ÛŒØ¶ Ú©Ø§Ù„ÛŒ Ø´Ù„ÙˆØ§Ø± Ø¯ÙˆÙ¾Ù¹Û Ù„ÛÙ†Ú¯Ø§ ØºØ±Ø§Ø±Û ÙØ±Ø§Ú© Ú©Ú‘Ú¾Ø§Ø¦ÛŒ Ú¯ÙˆÙ¹Ø§ Ø´ÛŒÙÙˆÙ† ÙØ§Ø±Ù…Ù„ ÙÙ†Ú©Ø´Ù† Ù…ÛÙ†Ø¯ÛŒ Ø¨Ø§Ø²Ùˆ Ú¯Ù„Ø§ "
-                 "Ù…Ù„Ù¹ÛŒ Ú©Ù„Ø± ÚˆÛŒØ²Ø§Ø¦Ù† Ø§Ø³Ú©ÛŒÚ† Ø¯Ø±Ø²ÛŒ Ø­Ø¬Ø§Ø¨")
+URDU_PROMPT = ("یہ فیشن اسسٹنٹ سے اردو میں گفتگو ہے: مجھے لال قمیض کے ساتھ کالی شلوار اور ملٹی کلر دوپٹہ چاہیے۔ "
+               "لہنگا، فراک، غرارہ، شادی، مہندی، فارمل فنکشن، کڑھائی، گوٹا، شیفون، آرگنزا۔")
+URDU_HOTWORDS = ("لال قمیض کالی شلوار دوپٹہ لہنگا غرارہ فراک کڑھائی گوٹا شیفون فارمل فنکشن مہندی بازو گلا "
+                 "ملٹی کلر ڈیزائن اسکیچ درزی حجاب")
 ENGLISH_HOTWORDS = "lehenga shalwar kameez dupatta farshi gharara mehndi embroidery chiffon organza formal function sleeves neckline"
 ENGLISH_PROMPT = ("A conversation with a fashion assistant about lehenga, shalwar kameez, dupatta, mehndi, "
                   "embroidery, chiffon, organza, abaya and budget in rupees.")
