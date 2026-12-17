@@ -7,9 +7,9 @@ import {
   ScrollView,
   Image,
   TextInput,
-  Alert,
 } from 'react-native';
 import { auth } from '../firebaseConfig';
+import { notify } from '../vendorApi';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 
 // Enhanced copy of HomeTab.js.
@@ -82,7 +82,7 @@ export default function HomeTab({ navigation }) {
             accessibilityRole="button"
             accessibilityLabel="Notifications"
             style={styles.iconButton}
-            onPress={() => Alert.alert('Notifications', 'You are all caught up! New FitCheck updates will appear here.')}
+            onPress={() => notify('Notifications', 'You are all caught up! New FitCheck updates will appear here.')}
           >
             <Ionicons name="notifications-outline" size={21} color={COLORS.brown} />
           </TouchableOpacity>

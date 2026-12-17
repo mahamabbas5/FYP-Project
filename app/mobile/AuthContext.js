@@ -1,7 +1,8 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from './firebaseConfig';
 import { authFlags } from './authFlags';
+import { fetchMyTailor } from './vendorApi';
 
 // Same rule as the screens: swap for your PC's local IP if testing on a
 // real phone instead of a browser.
@@ -9,16 +10,15 @@ const API_URL = 'http://localhost:5000';
 
 const AuthContext = createContext(null);
 
-async function fetchOrCreateProfile(currentUser) {
+async function fetchOrCreateProfile(currentUser, signal) {
   const idToken = await currentUser.getIdToken();
 
   const res = await fetch(`${API_URL}/api/users/me`, {
     headers: { Authorization: `Bearer ${idToken}` },
+    signal,
   });
 
   if (res.status === 404) {
-    // No row yet — happens on a user's very first Google/Phone sign-in,
-    // since those don't go through the Signup screen. Create one now.
     const createRes = await fetch(`${API_URL}/api/users/profile`, {
       method: 'POST',
       headers: {
@@ -26,11 +26,18 @@ async function fetchOrCreateProfile(currentUser) {
         Authorization: `Bearer ${idToken}`,
       },
       body: JSON.stringify({ full_name: currentUser.displayName || null }),
+      signal,
     });
+
+    if (!createRes.ok) {
+      throw new Error('Failed to create profile');
+    }
+
     return createRes.json();
   }
 
   if (!res.ok) throw new Error('Failed to load profile');
+
   return res.json();
 }
 
@@ -41,53 +48,157 @@ async function fetchOrCreateProfile(currentUser) {
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [profileComplete, setProfileComplete] = useState(null); // null = "don't know yet"
+  const [accountType, setAccountType] = useState(null);
+  const [tailorProfileComplete, setTailorProfileComplete] = useState(null);
   const [sessionBypass, setSessionBypass] = useState(false); // set by "Skip for now"
+  const [isGuest, setIsGuest] = useState(false);
   const [loading, setLoading] = useState(true);
-
+  const authCheckId = useRef(0);
+  
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
+  let active = true;
+  let currentController = null;
+
+  const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
+    currentController?.abort();
+    currentController = new AbortController();
+    const { signal } = currentController;
+    const checkId = ++authCheckId.current;
+
+      if (!active) return;
+
       if (authFlags.suppressRedirect && currentUser) {
-        // Signup screen is mid create-then-signout flow — ignore this
-        // transient signed-in state entirely.
         return;
       }
 
       setUser(currentUser);
+      if (currentUser) setIsGuest(false);
       setSessionBypass(false);
+      setLoading(true);
 
-      if (currentUser) {
-        setProfileComplete(null); // triggers the loading screen while we check
-        try {
-          const profile = await fetchOrCreateProfile(currentUser);
-          setProfileComplete(!!(profile && profile.city && profile.age));
-        } catch (error) {
-          console.error('Profile check failed:', error);
-          setProfileComplete(true); // fail open rather than trap the user
-        }
-      } else {
+      if (!currentUser) {
+        setAccountType('customer');
         setProfileComplete(null);
+        setTailorProfileComplete(null);
+        setLoading(false);
+        return;
       }
 
-      setLoading(false);
+      // Keep both destinations unresolved until the account role is known.
+      setProfileComplete(null);
+      setTailorProfileComplete(null);
+
+      try {
+        const profile = await fetchOrCreateProfile(currentUser, signal);
+
+        if (!active || checkId !== authCheckId.current) return;
+
+        const role =
+          profile?.account_type === 'tailor' ? 'tailor' : 'customer';
+
+        setAccountType(role);
+
+        if (role === 'tailor') {
+          const tailorProfile = await fetchMyTailor({ signal });
+
+          if (!active || checkId !== authCheckId.current) return;
+
+          setTailorProfileComplete(!!tailorProfile);
+          setProfileComplete(true);
+        } else {
+          setTailorProfileComplete(null);
+          setProfileComplete(
+            !!(profile && profile.city && profile.age)
+          );
+        }
+      } catch (error) {
+        if (error?.name === 'AbortError') return;
+        if (!active || checkId !== authCheckId.current) return;
+
+        console.error('Profile check failed:', error);
+
+        // Do not assume a customer role when the network/profile check fails.
+        setAccountType(null);
+        setProfileComplete(null);
+        setTailorProfileComplete(null);
+      } finally {
+        if (active && checkId === authCheckId.current) {
+          setLoading(false);
+        }
+      }
     });
-    return unsubscribe;
+
+    return () => {
+      active = false;
+      authCheckId.current += 1;
+      currentController?.abort();
+      unsubscribe();
+    };
   }, []);
 
+
   // Called by ProfileSetupScreen once it successfully saves city/age.
-  const markProfileComplete = () => setProfileComplete(true);
+  const markProfileComplete = () => {
+  if (accountType === 'tailor') {
+    setTailorProfileComplete(true);
+  } else {
+    setProfileComplete(true);
+  }
+};
 
   // Called by ProfileSetupScreen's "Skip for now" — lets the user into
   // the app for this session without marking the profile as permanently
   // complete, so a future fresh login will still offer Profile Setup.
   const bypassProfileSetupForNow = () => setSessionBypass(true);
 
-  const showHome = !!user && (profileComplete === true || sessionBypass);
-  const showProfileSetup = !!user && profileComplete === false && !sessionBypass;
-  const stillDeciding = loading || (!!user && profileComplete === null);
+  // Guest mode: browse without an account.
+  const continueAsGuest = () => setIsGuest(true);
+  const exitGuest = () => setIsGuest(false);
+
+const showHome =
+  !!user &&
+  accountType === 'customer' &&
+  (profileComplete === true || sessionBypass);
+
+const showProfileSetup =
+  !!user &&
+  accountType === 'customer' &&
+  profileComplete === false &&
+  !sessionBypass;
+
+const showTailorSetup =
+  !!user &&
+  accountType === 'tailor' &&
+  tailorProfileComplete === false;
+
+const showTailorDashboard =
+  !!user &&
+  accountType === 'tailor' &&
+  tailorProfileComplete === true;
+
+const stillDeciding =
+  loading ||
+  (!!user &&
+    (accountType === 'tailor'
+      ? tailorProfileComplete === null
+      : profileComplete === null));
 
   return (
     <AuthContext.Provider
-      value={{ user, showHome, showProfileSetup, stillDeciding, markProfileComplete, bypassProfileSetupForNow }}
+      value={{
+  user,
+  accountType,
+  showHome,
+  showProfileSetup,
+  showTailorSetup,
+  showTailorDashboard,
+  stillDeciding,
+  markProfileComplete,
+  bypassProfileSetupForNow,
+  isGuest: isGuest && !user,
+  continueAsGuest,
+  exitGuest,
+}}
     >
       {children}
     </AuthContext.Provider>

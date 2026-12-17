@@ -5,13 +5,13 @@ import {
   TextInput,
   TouchableOpacity,
   StyleSheet,
-  Alert,
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
 import { RecaptchaVerifier, signInWithPhoneNumber } from 'firebase/auth';
 import { auth } from '../firebaseConfig';
+import { notify } from '../vendorApi';
 
 // NOTE: This screen currently only works on WEB (npx expo start, press 'w').
 // It uses Firebase's browser-based invisible reCAPTCHA, which needs a real
@@ -36,7 +36,7 @@ export default function PhoneLoginScreen({ navigation }) {
 
   const handleSendOtp = async () => {
     if (Platform.OS !== 'web') {
-      Alert.alert(
+      notify(
         'Web only for now',
         'Phone sign-in currently only works when testing in a browser (press "w" in the terminal). Native phone support needs a custom dev build — separate task.'
       );
@@ -44,7 +44,7 @@ export default function PhoneLoginScreen({ navigation }) {
     }
 
     if (!phoneNumber || phoneNumber.length < 10) {
-      Alert.alert('Invalid number', 'Please enter a valid phone number with country code, e.g. +923001234567');
+      notify('Invalid number', 'Please enter a valid phone number with country code, e.g. +923001234567');
       return;
     }
 
@@ -53,16 +53,16 @@ export default function PhoneLoginScreen({ navigation }) {
       const result = await signInWithPhoneNumber(auth, phoneNumber, window.recaptchaVerifier);
       setConfirmationResult(result);
       setLoading(false);
-      Alert.alert('Code sent', 'Check your phone for the verification code.');
+      notify('Code sent', 'Check your phone for the verification code.');
     } catch (error) {
       setLoading(false);
-      Alert.alert('Failed to send code', error.message);
+      notify('Failed to send code', error.message);
     }
   };
 
   const handleVerifyOtp = async () => {
     if (!otp || otp.length < 6) {
-      Alert.alert('Invalid code', 'Please enter the 6-digit code you received.');
+      notify('Invalid code', 'Please enter the 6-digit code you received.');
       return;
     }
 
@@ -78,7 +78,7 @@ export default function PhoneLoginScreen({ navigation }) {
       if (error.code === 'auth/invalid-verification-code') {
         message = 'That code is incorrect.';
       }
-      Alert.alert('Verification failed', message);
+      notify('Verification failed', message);
     }
   };
 
