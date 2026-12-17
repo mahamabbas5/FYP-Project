@@ -5,13 +5,13 @@ import {
   TextInput,
   TouchableOpacity,
   StyleSheet,
-  Alert,
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
 import { sendPasswordResetEmail } from 'firebase/auth';
 import { auth } from '../firebaseConfig';
+import { notify } from '../vendorApi';
 
 export default function ForgotPasswordScreen({ navigation }) {
   const [email, setEmail] = useState('');
@@ -20,7 +20,7 @@ export default function ForgotPasswordScreen({ navigation }) {
 
   const handleReset = async () => {
     if (!email) {
-      Alert.alert('Missing info', 'Please enter your email address.');
+      notify('Missing info', 'Please enter your email address.');
       return;
     }
 
@@ -38,7 +38,7 @@ export default function ForgotPasswordScreen({ navigation }) {
       if (error.code === 'auth/invalid-email') {
         message = 'Please enter a valid email address.';
       }
-      Alert.alert('Reset failed', message);
+      notify('Reset failed', message);
     }
   };
 

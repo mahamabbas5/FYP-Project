@@ -16,7 +16,7 @@ import { useAuthStatus } from '../AuthContext';
 
 // Same rule as other screens: if testing on a real phone via Expo Go,
 // 'localhost' won't work — use your PC's local network IP instead.
-const API_URL = 'http://localhost:5000';
+import { API_URL } from '../config';
 
 export default function ProfileSetupScreen() {
   const { markProfileComplete, bypassProfileSetupForNow } = useAuthStatus();

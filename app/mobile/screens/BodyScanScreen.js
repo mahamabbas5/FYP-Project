@@ -4,8 +4,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import { auth } from '../firebaseConfig';
 
-const ML_API_URL = 'http://localhost:8000';
-const API_URL = 'http://localhost:5000';
+import { API_URL, ML_API_URL } from '../config';
 
 export default function BodyScanScreen({ navigation }) {
   const [permission, requestPermission] = useCameraPermissions();

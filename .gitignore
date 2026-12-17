@@ -1,0 +1,51 @@
+# ───────── Secrets / environment (NEVER commit) ─────────
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+**/serviceAccountKey.json
+**/firebase-service-account.json
+**/firebase-adminsdk*.json
+app/mobile/google-services.json
+app/mobile/google-services*.json
+app/mobile/GoogleService-Info.plist
+
+# ───────── Node / Expo ─────────
+node_modules/
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+*.tsbuildinfo
+/app/mobile/ios/
+/app/mobile/android/
+*.jks
+*.p8
+*.p12
+*.pem
+*.mobileprovision
+.metro-health-check*
+
+# ───────── Python ─────────
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+env/
+.pytest_cache/
+.cache/
+
+# ───────── Local data / media ─────────
+osm_raw.csv
+GlamBotMedia/
+*.log
+
+# ───────── Editors / OS ─────────
+.idea/
+.DS_Store
+Thumbs.db

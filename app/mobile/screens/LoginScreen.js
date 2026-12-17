@@ -12,6 +12,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { signInWithEmailAndPassword, GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
 import { auth } from '../firebaseConfig';
+import { useAuthStatus } from '../AuthContext';
 
 export default function LoginScreen({ navigation }) {
   const [email, setEmail] = useState('');
@@ -19,6 +20,7 @@ export default function LoginScreen({ navigation }) {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const { continueAsGuest } = useAuthStatus();
 
   // One error slot per field, shown directly under that field, same
   // pattern as SignupScreen — plus a general slot for things not tied
@@ -215,6 +217,9 @@ export default function LoginScreen({ navigation }) {
           New to FitCheck? <Text style={styles.linkBold}>Create an account</Text>
         </Text>
       </TouchableOpacity>
+      <TouchableOpacity onPress={continueAsGuest}>
+        <Text style={styles.guestLink}>Continue as guest</Text>
+      </TouchableOpacity>
     </KeyboardAvoidingView>
   );
 }
@@ -232,6 +237,13 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginBottom: 24,
     color: '#3A2E2A',
+  },
+  guestLink: {
+    marginTop: 18,
+    textAlign: 'center',
+    color: '#8A6D3B',
+    fontSize: 14,
+    fontWeight: '600',
   },
   title: {
     fontSize: 22,

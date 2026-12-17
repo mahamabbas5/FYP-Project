@@ -6,7 +6,7 @@
 // one, since the client has no other way to know if this is a returning
 // user without asking the backend.
 
-const API_URL = 'http://localhost:5000';
+import { API_URL } from './config';
 
 export async function routeAfterAuth(idToken, navigation, options = {}) {
   const { ensureProfileRow = false, fullName = null } = options;

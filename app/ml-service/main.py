@@ -1,5 +1,7 @@
 import io
 import math
+import threading
+from pathlib import Path
 import cv2
 import numpy as np
 import mediapipe as mp
@@ -17,7 +19,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-MODEL_PATH = "pose_landmarker.task"
+MODEL_PATH = str(Path(__file__).resolve().parent / "pose_landmarker.task")
 
 base_options = mp_python.BaseOptions(model_asset_path=MODEL_PATH)
 options = mp_vision.PoseLandmarkerOptions(
@@ -28,7 +30,19 @@ options = mp_vision.PoseLandmarkerOptions(
     min_pose_presence_confidence=0.65,
     output_segmentation_masks=True,  # needed to measure torso width for bust/waist
 )
-landmarker = mp_vision.PoseLandmarker.create_from_options(options)
+_landmarker = None
+_landmarker_lock = threading.Lock()
+
+
+def get_landmarker():
+    global _landmarker
+
+    if _landmarker is None:
+        with _landmarker_lock:
+            if _landmarker is None:
+                _landmarker = mp_vision.PoseLandmarker.create_from_options(options)
+
+    return _landmarker
 
 
 @app.get("/health")
@@ -58,7 +72,7 @@ async def detect_landmarks(image: UploadFile = File(...)):
     rgb_image = cv2.cvtColor(cv_image, cv2.COLOR_BGR2RGB)
     mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb_image)
 
-    result = landmarker.detect(mp_image)
+    result = get_landmarker().detect(mp_image)
 
     if not result.pose_landmarks:
         raise HTTPException(
@@ -318,7 +332,9 @@ def classify_skin_tone(average_bgr):
     b, g, r = average_bgr
     lightness = 0.299 * r + 0.587 * g + 0.114 * b
     for category in SKIN_TONE_CATEGORIES:
-        if lightness >= category["max_lightness"]:
+        if lightness >= category["max_lightness"] or math.isclose(
+            lightness, category["max_lightness"], rel_tol=0.0, abs_tol=1e-12
+        ):
             return category, lightness
     return SKIN_TONE_CATEGORIES[-1], lightness
 
@@ -386,7 +402,7 @@ def decode_and_detect(contents, label):
         raise HTTPException(status_code=400, detail=f"Could not decode the {label} photo.")
     rgb_image = cv2.cvtColor(cv_image, cv2.COLOR_BGR2RGB)
     mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb_image)
-    result = landmarker.detect(mp_image)
+    result = get_landmarker().detect(mp_image)
     if not result.pose_landmarks:
         raise HTTPException(status_code=422, detail=f"No person detected in the {label} photo. Keep your full body visible.")
     landmarks = result.pose_landmarks[0]
@@ -645,7 +661,7 @@ async def estimate_measurements(
     # --- Pose + segmentation (FE-2.1, feeding FE-2.2) ---
     rgb_image = cv2.cvtColor(cv_image, cv2.COLOR_BGR2RGB)
     mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb_image)
-    result = landmarker.detect(mp_image)
+    result = get_landmarker().detect(mp_image)
 
     if not result.pose_landmarks:
         raise HTTPException(
